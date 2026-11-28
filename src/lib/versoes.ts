@@ -27,6 +27,15 @@ export function versaoValida(versao: string): boolean {
 
 export const VERSOES: Versao[] = [
   {
+    versao: '0.37.4', data: '2026-11-28',
+    titulo: 'Segurança: Next.js atualizado e senha de administrador mais protegida',
+    itens: [
+      'Next.js e React atualizados para as versões mais novas, com as correções de segurança (nenhuma peça usada no site publicado tem aviso pendente).',
+      'As tentativas erradas da senha de administrador agora são contadas no banco, valendo para todos os servidores: 8 erros por rede e 30 no total a cada 15 minutos.',
+      'Ajustes pequenos no banco: índices que faltavam no Cinema Secreto e uma função do @ mais protegida.',
+    ],
+  },
+  {
     versao: '0.37.3', data: '2026-11-28',
     titulo: 'Três correções que o Leste achou',
     itens: [

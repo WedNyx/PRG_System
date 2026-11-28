@@ -35,7 +35,7 @@ r=await call(J,'GET','mesa/'+cid); t=r.d.tokens.find(x=>x.id===tid)
 check('o token mostra a forma e troca para a imagem dela', t?.forma?.nome==='Dragão completo' && t.forma.nivel==='completa' && t.imagem_url===IMG, t)
 r=await call(M,'GET','mesa/'+cid); check('o mestre também vê o token transformado', r.d.tokens.find(x=>x.id===tid)?.forma?.nome==='Dragão completo', r.d.tokens)
 
-r=await salvar(d=>({imagensFormas:{[completa.id]:IMG_J, falsa:'https://malicioso.com/a.png'}}))
+r=await salvar(()=>({imagensFormas:{[completa.id]:IMG_J, falsa:'https://malicioso.com/a.png'}}))
 r=await call(J,'GET','fichas/'+fid); check('a imagem própria do jogador fica salva (e a de fora não)', r.d.ficha.dados.imagensFormas?.[completa.id]===IMG_J && !r.d.ficha.dados.imagensFormas?.falsa, r.d.ficha.dados.imagensFormas)
 r=await call(J,'GET','mesa/'+cid); check('o token usa a imagem que o jogador escolheu', r.d.tokens.find(x=>x.id===tid)?.imagem_url===IMG_J, r.d.tokens)
 

@@ -1,5 +1,6 @@
 'use client'
 
+import { depois } from '@/lib/depois'
 import { use, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { Castle, Loader2, MoonStar, Send } from 'lucide-react'
@@ -26,8 +27,8 @@ export default function ConvitePage({ params }: { params: Promise<{ codigo: stri
   const [entrou, setEntrou] = useState<string | null>(null)
 
   useEffect(() => {
-    if (!NUVEM_ATIVA) { setErro('Convites exigem a sincronização na nuvem, que ainda não está ativa.'); return }
-    if (!aventureiroAtual()) { setSemPerfil(true); return }
+    if (!NUVEM_ATIVA) { depois(() => setErro('Convites exigem a sincronização na nuvem, que ainda não está ativa.')); return }
+    if (!aventureiroAtual()) { depois(() => setSemPerfil(true)); return }
     api<Previa>('convites/' + encodeURIComponent(codigo)).then(setPrevia).catch(e => setErro(e instanceof ErroNuvem ? e.message : 'Falha de conexão.'))
   }, [codigo])
 

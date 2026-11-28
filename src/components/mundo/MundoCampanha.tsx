@@ -4,6 +4,7 @@
  * Mundo da campanha: mapa-múndi com alfinetes, páginas (lugares, NPCs, facções…) e teia de relações.
  * O mestre monta e edita; jogadores e espectadores só veem o que não é “só o mestre” (o servidor filtra).
  */
+import { depois } from '@/lib/depois'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { toast } from 'sonner'
@@ -37,7 +38,7 @@ export default function MundoCampanha({ campanhaId }: { campanhaId: string }) {
     try { const r = await api<Estado>(`campanhas/${campanhaId}/mundo`); setE({ ...r, mundo: lerMundo(r.mundo) }); setErro('') }
     catch (x) { setErro(msg(x)) }
   }, [campanhaId])
-  useEffect(() => { void carregar() }, [carregar])
+  useEffect(() => depois(carregar), [carregar])
   // Jogadores veem as mudanças do mestre sem recarregar.
   useEffect(() => {
     const t = setInterval(() => { if (!document.hidden && !ocupado.current && !editando && !ligando) void carregar() }, 20000)

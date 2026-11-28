@@ -1,5 +1,6 @@
 'use client'
 
+import { depois } from '@/lib/depois'
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { Check, ChevronRight, Copy, Eye, EyeOff, History, Lock, LockOpen, MessageSquareWarning, Plus, Trash2, Undo2, UserPlus, X } from 'lucide-react'
@@ -63,7 +64,7 @@ export default function PainelFichasCampanha({ aventureiroId, campanhaId, admin,
       setFichas(f.fichas as Ficha[]); setAlteracoes(a.alteracoes as Alteracao[]); setErro('')
     } catch (e) { setErro(msg(e)) }
   }, [call, campanhaId])
-  useEffect(() => { carregar() }, [carregar])
+  useEffect(() => depois(carregar), [carregar])
 
   async function acao(fn: () => Promise<unknown>, confirmar?: string) {
     if (confirmar && !window.confirm(confirmar)) return

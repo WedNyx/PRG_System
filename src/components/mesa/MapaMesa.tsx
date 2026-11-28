@@ -154,7 +154,8 @@ export default function MapaMesa(p: Props) {
     return { x, y }
   }, [ponto, cols, rows])
 
-  useEffect(() => { if (!editandoMapa) setCamadaEdit(null) }, [editandoMapa])
+  // Saiu da edição do mapa: solta a camada escolhida (ajuste durante o desenho, sem efeito extra).
+  if (!editandoMapa && camadaEdit !== null) setCamadaEdit(null)
 
   function tokenDown(e: React.PointerEvent, t: TokenMapa) {
     if (modo !== 'mover' && !p.mirando) return

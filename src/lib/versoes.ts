@@ -27,6 +27,14 @@ export function versaoValida(versao: string): boolean {
 
 export const VERSOES: Versao[] = [
   {
+    versao: '0.37.5', data: '2026-11-28',
+    titulo: 'Proteções do navegador e código mais saudável',
+    itens: [
+      'Proteções do navegador em todas as páginas: nenhum outro site consegue “embrulhar” a plataforma para enganar alguém, links para fora não levam o endereço completo da página e câmera, microfone e localização ficam desligados.',
+      'Limpeza por dentro: algumas telas (Central, portal, campanhas, fichas, mundo e mesa) se desenhavam duas vezes seguidas ao abrir; agora uma só.',
+    ],
+  },
+  {
     versao: '0.37.4', data: '2026-11-28',
     titulo: 'Segurança: Next.js atualizado e senha de administrador mais protegida',
     itens: [

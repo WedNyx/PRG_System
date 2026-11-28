@@ -1,5 +1,6 @@
 'use client'
 
+import { depois } from '@/lib/depois'
 import { useEffect, useState } from 'react'
 import SeletorSistemaCampanha from './SeletorSistemaCampanha'
 import { BookOpen, Castle, Pencil, Plus, Save, X } from 'lucide-react'
@@ -53,13 +54,13 @@ function CampanhasLocais({ aventureiroId }: { aventureiroId: string }) {
   const [ready, setReady] = useState(false)
   const key = PREFIX + aventureiroId
 
-  useEffect(() => {
+  useEffect(() => depois(() => {
     try {
       const raw: unknown = JSON.parse(localStorage.getItem(key) || '[]')
       setCampanhas(Array.isArray(raw) ? raw.filter(valid).filter(c => c.mestreId === aventureiroId).slice(0, 100) : [])
     } catch { setErro('Não foi possível carregar os rascunhos locais.') }
     setReady(true)
-  }, [aventureiroId])
+  }), [aventureiroId, key])
 
   function startCreate() {
     setEditing(null); setNome(''); setDescricao(''); setSistema('D&D 5ª edição (SRD 5.2)'); setModelo('C'); setRegras(permissoesPadrao('C')); setErro(''); setMode('criar')

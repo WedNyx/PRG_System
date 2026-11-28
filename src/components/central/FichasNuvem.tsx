@@ -1,5 +1,6 @@
 'use client'
 
+import { depois } from '@/lib/depois'
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { ChevronRight, Cloud, FileUp, History, Loader2, Plus, Send, Trash2, Undo2, Upload } from 'lucide-react'
@@ -49,8 +50,8 @@ export default function FichasNuvem({ aventureiroId, tipo }: { aventureiroId: st
   }
 
   const lerLocais = useCallback((nuvem: Ficha[]) => setLocais(fichasLocais(new Set(nuvem.map(f => f.id)))), [])
-  useEffect(() => { carregar() }, [carregar])
-  useEffect(() => { if (tipo === 'independentes' && fichas) lerLocais(fichas) }, [fichas, lerLocais, tipo])
+  useEffect(() => depois(carregar), [carregar])
+  useEffect(() => { if (tipo === 'independentes' && fichas) depois(() => lerLocais(fichas)) }, [fichas, lerLocais, tipo])
 
 
 

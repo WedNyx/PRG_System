@@ -1,5 +1,6 @@
 'use client'
 
+import { depois } from '@/lib/depois'
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { Castle, Check, Copy, DoorOpen, Link2, Loader2, Pencil, Plus, RefreshCw, Save, Settings, Shield, Trash2, Upload, UserMinus, X } from 'lucide-react'
@@ -55,10 +56,10 @@ export default function CampanhasNuvem({ aventureiroId, abrirCampanha }: { avent
     try { setCampanhas((await api<{ campanhas: Campanha[] }>('campanhas', { aventureiro: aventureiroId })).campanhas); setErro('') }
     catch (e) { setErro(msg(e)); setCampanhas([]) }
   }, [aventureiroId])
-  useEffect(() => {
+  useEffect(() => depois(() => {
     carregar()
     setLocais(campanhasLocais())
-  }, [aventureiroId, carregar])
+  }), [aventureiroId, carregar])
 
   async function importarLocal(c: CampanhaLocal) {
     setOcupado(true); setErro('')
@@ -179,7 +180,7 @@ function Gerenciar({ aventureiroId, id, onVoltar, onEditar }: { aventureiroId: s
   const carregar = useCallback(async () => {
     try { setD(await api<Detalhe>('campanhas/' + id, { aventureiro: aventureiroId })); setErro(''); setTick(t => t + 1) } catch (e) { setErro(msg(e)) }
   }, [id, aventureiroId])
-  useEffect(() => { carregar() }, [carregar])
+  useEffect(() => depois(carregar), [carregar])
   async function acao(fn: () => Promise<unknown>, confirmar?: string) {
     if (confirmar && !window.confirm(confirmar)) return
     setOcupado(true); setErro('')

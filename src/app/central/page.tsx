@@ -1,5 +1,6 @@
 'use client'
 
+import { depois } from '@/lib/depois'
 import CantoDaPlataforma from '@/components/CantoDaPlataforma'
 import Moldura from '@/components/perfil/Moldura'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -97,7 +98,7 @@ function CentralContent() {
 
   useEffect(() => {
     const id = params.get('personagem') || localStorage.getItem(SELECTED_KEY)
-    if (!id) { setLoading(false); return }
+    if (!id) { depois(() => setLoading(false)); return }
     localStorage.setItem(SELECTED_KEY, id)
     let active = true
     async function load() {

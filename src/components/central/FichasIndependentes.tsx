@@ -1,5 +1,6 @@
 'use client'
 
+import { depois } from '@/lib/depois'
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { Plus, ScrollText, Trash2, ChevronRight } from 'lucide-react'
@@ -45,7 +46,7 @@ function FichasLocais({ aventureiroId }: { aventureiroId: string }) {
     } catch { setErro('Não foi possível ler a lista de fichas neste navegador.') }
     setReady(true)
   }
-  useEffect(() => { load() }, [aventureiroId])
+  useEffect(() => depois(load), [aventureiroId])
   function remove(id: string) {
     if (!window.confirm('Excluir esta ficha e seus dados locais permanentemente? Exporte um backup JSON pela Ficha V8 antes de continuar.')) return
     try {
@@ -80,7 +81,7 @@ function FichasLocais({ aventureiroId }: { aventureiroId: string }) {
 /** Fichas de outros sistemas (D&D, Fate...) salvas neste navegador quando a nuvem está desligada. */
 function FichasOutrosSistemas({ aventureiroId }: { aventureiroId: string }) {
   const [lista, setLista] = useState<{ id: string; sistema: string; nome: string }[]>([])
-  useEffect(() => {
+  useEffect(() => depois(() => {
     try {
       const raw: unknown = JSON.parse(localStorage.getItem('prg-fichas-gen-lista-' + aventureiroId) || '[]')
       setLista((Array.isArray(raw) ? raw : []).filter(f => f && validId(f.id) && localStorage.getItem('prg-ficha-gen-' + f.id)).map(f => {
@@ -89,7 +90,7 @@ function FichasOutrosSistemas({ aventureiroId }: { aventureiroId: string }) {
         return { id: f.id, sistema: sistemaPorId(String(f.sistema))?.nome ?? String(f.sistema), nome }
       }))
     } catch { setLista([]) }
-  }, [aventureiroId])
+  }), [aventureiroId])
   if (!lista.length) return null
   return <div className="mt-5 grid gap-3 sm:grid-cols-2">{lista.map(f => <Link key={f.id} href={'/ficha?local=' + f.id} className="rounded-xl border border-(--a-594871) bg-(--s-171325) p-4 hover:border-(--a-b79aff)">
     <p className="font-semibold">{f.nome || 'Personagem sem nome'}</p><p className="mt-1 text-xs text-(--a-b5a5c8)">{f.sistema}</p></Link>)}</div>

@@ -565,7 +565,10 @@ function PainelMestre({ parte, e, acao, campanhaId, setModo }: { parte: 'cenas' 
   const cena = e.cenaAtiva
   const [tam, setTam] = useState({ c: cena?.grid_cols ?? 20, r: cena?.grid_rows ?? 15 })
   const [recortar, setRecortar] = useState<Camada | null>(null)
-  useEffect(() => { if (cena) setTam({ c: cena.grid_cols, r: cena.grid_rows }) }, [cena?.id, cena?.grid_cols, cena?.grid_rows])
+  // A cena (ou o tamanho dela) mudou: o formulário de tamanho acompanha (ajuste durante o desenho, sem efeito extra).
+  const chaveCena = cena ? `${cena.id}:${cena.grid_cols}:${cena.grid_rows}` : ''
+  const [cenaVista, setCenaVista] = useState(chaveCena)
+  if (cenaVista !== chaveCena) { setCenaVista(chaveCena); if (cena) setTam({ c: cena.grid_cols, r: cena.grid_rows }) }
   const camadas = cena?.camadas ?? []
   const salvar = (novas: Camada[]) => cena ? acao({ acao: 'cena_editar', cenaId: cena.id, camadas: novas }).catch(() => ({})) : Promise.resolve({})
 

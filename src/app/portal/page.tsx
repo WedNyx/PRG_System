@@ -1,5 +1,6 @@
 'use client'
 
+import { depois } from '@/lib/depois'
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import Link from 'next/link'
 import { toast } from 'sonner'
@@ -89,8 +90,10 @@ export default function PortalAventureiros() {
     window.history.replaceState(null, '', '/portal')
   }, [])
   useEffect(() => {
-    setPerfis(lerPerfis())
-    try { const g = localStorage.getItem(GRUPO_KEY); if (ehGrupo(g)) setGrupoState(g) } catch {}
+    depois(() => {
+      setPerfis(lerPerfis())
+      try { const g = localStorage.getItem(GRUPO_KEY); if (ehGrupo(g)) setGrupoState(g) } catch {}
+    })
     if (!CLOUD_ENABLED) return
     let active = true
     fetch('/api/aventureiros', { cache: 'no-store' })

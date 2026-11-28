@@ -6,7 +6,7 @@
 import { calcular, fichaVazia } from './calculo'
 import { erroDaFormula } from './regrasRolagem'
 import { lerArvore } from './arvore'
-import { lerExtras } from './extrasFicha'
+import { lerExtras, lerFormasDoAutor } from './extrasFicha'
 import { lerVisualAutor } from './visualAutor'
 import { alvosDeBonus } from './inventario'
 import { avaliar, variaveisDaFormula } from './formula'
@@ -20,7 +20,7 @@ export const ehAutoral = (id: unknown): id is string => typeof id === 'string' &
 export const idAutoral = (uuid: string) => PREFIXO_AUTORAL + uuid.replace(/-/g, '').toLowerCase()
 export const uuidDoAutoral = (id: string) => { const h = id.slice(PREFIXO_AUTORAL.length); return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}` }
 
-export const LIMITES = { campos: 40, atributos: 20, derivados: 30, pericias: 80, treinos: 8, recursos: 20, listas: 20, limites: 12, observacoes: 30, formula: 600, nome: 60, classes: 6, colunas: 12, opcoes: 30, bonusOpcao: 6 }
+export const LIMITES = { campos: 40, atributos: 20, derivados: 30, pericias: 80, treinos: 8, recursos: 20, listas: 20, limites: 12, observacoes: 30, formula: 600, nome: 60, classes: 6, colunas: 12, opcoes: 80, bonusOpcao: 6 }
 const RESERVADO = /^(mod_|per_|tot_|qtd_|prog_)|^(soma_atributos|atributos_zero|maior_atributo|custo_pericias|maior_valor_pericia|soma_valor_pericias|carga_total|dnd_[a-z0-9_]+|nivel_total|X|MOD|ATR|TREINO|VALOR)$/
 
 /** Transforma um nome em identificador de fórmula: "Pontos de Mana" → pontos_de_mana. */
@@ -62,6 +62,7 @@ export function validarSistema(entrada: unknown, meta: { id: string; autor?: str
     usados.add(id); return id
   }
 
+  const usadosFormas = new Set<string>() // formas e golpes das opções: ids únicos no sistema todo (v0.38.0)
   const campos = lista(e.campos, LIMITES.campos).flatMap(c => {
     const n = txt(c.nome, LIMITES.nome); if (!n) return []
     const tipo = c.tipo === 'numero' || c.tipo === 'area' || c.tipo === 'escolha' ? c.tipo : 'texto'
@@ -75,7 +76,11 @@ export function validarSistema(entrada: unknown, meta: { id: string; autor?: str
       // Números que a opção define para as fórmulas (ex.: pv_ini). Nomes simples, sem colidir com os reservados.
       const vars = Object.fromEntries(Object.entries(o.vars && typeof o.vars === 'object' ? o.vars as Record<string, unknown> : {}).slice(0, 8)
         .filter(([k, v]) => /^[a-z][A-Za-z0-9_]{0,24}$/.test(k) && !RESERVADO.test(k) && Number.isFinite(Number(v))).map(([k, v]) => [k, num(v, -9999, 9999, 0)]))
-      return [{ nome: on, ...(descricao ? { descricao } : {}), ...(bonus.length ? { bonus } : {}), ...(progressao ? { progressao } : {}), ...(Object.keys(vars).length ? { vars } : {}) }]
+      // Transformações da opção (v0.38.0): Akuma no Mi → Híbrida e Completa, Raça → forma da raça…
+      const formas = lerFormasDoAutor(o.formas, usadosFormas)
+      const origem = o.origem === 'canonica' || o.origem === 'inventada' ? o.origem as 'canonica' | 'inventada' : undefined
+      return [{ nome: on, ...(descricao ? { descricao } : {}), ...(bonus.length ? { bonus } : {}), ...(progressao ? { progressao } : {}), ...(Object.keys(vars).length ? { vars } : {}),
+        ...(formas.length ? { formas } : {}), ...(origem ? { origem } : {}) }]
     }) : []
     if (tipo === 'escolha' && !opcoes.length) erros.push(`Campo “${n}”: adicione pelo menos uma opção para escolher.`)
     const dicaC = txt(c.dica, 300)
@@ -93,6 +98,14 @@ export function validarSistema(entrada: unknown, meta: { id: string; autor?: str
     const min = num(a.min, -100, 1000, 0), max = Math.max(min, num(a.max, -100, 1000, 10))
     return [{ id: pegarId(a.id, n, true), nome: n, min, max, padrao: num(a.padrao, min, max, min), ...(dica ? { dica } : {}) }]
   })
+  // Bônus das formas só em atributos que existem (os campos são lidos antes dos atributos).
+  {
+    const idsAtr = new Set(atributos.map(a => a.id))
+    for (const c of campos) for (const o of c.opcoes ?? []) for (const f of o.formas ?? []) if (f.bonus) {
+      for (const k of Object.keys(f.bonus)) if (!idsAtr.has(k)) delete f.bonus[k]
+      if (!Object.keys(f.bonus).length) delete f.bonus
+    }
+  }
   usados = usadosVars
   const derivados = lista(e.derivados, LIMITES.derivados).flatMap(d => {
     const n = txt(d.nome, LIMITES.nome); if (!n) return []

@@ -68,21 +68,25 @@ export async function aplicarDano(t: TokenCombate, dano: number): Promise<{ ante
 }
 
 /** Vida ao vivo dos tokens ligados a fichas (a ficha é quem manda). */
-export async function vidaDasFichas(fichaIds: string[]): Promise<Record<string, { atual: number; max: number | null; retrato?: string | null; semVida?: boolean }>> {
+export type InfoFichaToken = { atual: number; max: number | null; retrato?: string | null; semVida?: boolean
+  /** v0.38.0: transformação ativa da ficha (o token troca de imagem e mostra o nome da forma). */
+  forma?: { nome: string; nivel?: string; imagem: string | null } }
+export async function vidaDasFichas(fichaIds: string[]): Promise<Record<string, InfoFichaToken>> {
   const ids = [...new Set(fichaIds)].slice(0, 100)
   if (!ids.length) return {}
   const fichas = await rest<{ id: string; sistema: string; dados: unknown }[]>(`prg_fichas?select=id,sistema,dados&id=in.(${ids.map(q).join(',')})`)
-  const out: Record<string, { atual: number; max: number | null; retrato?: string | null; semVida?: boolean }> = {}
+  const out: Record<string, InfoFichaToken> = {}
   const cache = new Map<string, Sistema | undefined>()
   for (const f of fichas) {
     if (ehV8(f.sistema)) continue
     if (!cache.has(f.sistema)) cache.set(f.sistema, await carregarSistema(f.sistema))
     const s = cache.get(f.sistema)
-    const v = s ? resumoCombate(s, f.dados).vida : null
-    const r = (f.dados as { retrato?: unknown } | null)?.retrato
-    const retrato = typeof r === 'string' && r.startsWith('https://') ? r : null
-    if (v) out[f.id] = { atual: v.atual, max: v.max, retrato }
-    else if (retrato) out[f.id] = { atual: 0, max: null, retrato, semVida: true }
+    const r = s ? resumoCombate(s, f.dados) : null, v = r?.vida ?? null
+    const rt = (f.dados as { retrato?: unknown } | null)?.retrato
+    const retrato = typeof rt === 'string' && rt.startsWith('https://') ? rt : null
+    const forma = r?.forma ? { forma: { nome: r.forma.nome, ...(r.forma.nivel ? { nivel: r.forma.nivel } : {}), imagem: r.forma.imagem } } : {}
+    if (v) out[f.id] = { atual: v.atual, max: v.max, retrato, ...forma }
+    else if (retrato || r?.forma) out[f.id] = { atual: 0, max: null, retrato, semVida: true, ...forma }
   }
   return out
 }

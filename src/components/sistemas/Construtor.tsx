@@ -217,7 +217,8 @@ export default function Construtor({ idInicial }: { idInicial: string | null }) 
             <p className="mb-2 text-xs text-(--a-c4b6d4)">Ligue o que o seu sistema tem. Cada parte vira uma aba na ficha; o jogador escreve tudo e nada é calculado.</p>
             <div className="grid gap-2 sm:grid-cols-2">{EXTRAS.map(x => <label key={x.id} className="flex items-start gap-2 rounded-lg border border-(--a-3d3152) p-2 text-xs">
               <input type="checkbox" className="mt-0.5" checked={def.extras.includes(x.id)} onChange={e => mudar(d => ({ ...d, extras: EXTRAS.map(y => y.id).filter(id => id === x.id ? e.target.checked : d.extras.includes(id)) }))} />
-              <span><strong className="text-white">{x.icone} {x.nome}</strong><br /><span className="text-(--a-a998bd)">{x.descricao}</span></span></label>)}</div>
+              <span><strong className="text-white">{x.icone} {x.nome}</strong><br /><span className="text-(--a-a998bd)">{x.descricao}</span>
+                {x.id === 'formas' && <span className="mt-1 block text-(--a-d3adf0)">Formas que vêm de uma escolha (uma fruta, uma raça…) ficam na própria opção: em 🪪 Campos de identidade, abra 🐉 Transformações. Essas aparecem sozinhas, sem precisar ligar esta caixa.</span>}</span></label>)}</div>
           </fieldset>
           {def.creditos && <p className="rounded-lg bg-(--s-171325) p-2 text-[11px] text-(--a-a998bd)">Créditos do modelo usado (licença aberta): {def.creditos}</p>}
         </SecaoBase>
@@ -237,7 +238,7 @@ export default function Construtor({ idInicial }: { idInicial: string | null }) 
             </div>
             <Dica valor={c.dica} mudar={v => mudar(d => ({ ...d, campos: d.campos.map((x, k) => k === i ? { ...x, dica: v } : x) }))} />
             {c.tipo === 'numero' && <div className="flex items-center gap-2"><label className="text-xs">Começa em <input type="number" value={Number(c.padrao ?? 0)} onChange={e => mudar(d => ({ ...d, campos: d.campos.map((x, k) => k === i ? { ...x, padrao: Number(e.target.value) } : x) }))} className={pequeno + ' w-20'} /></label><Var id={c.id} /></div>}
-            {c.tipo === 'escolha' && <EditorOpcoes opcoes={(c.opcoes as OpcaoDef[]) ?? []} alvos={alvosDoDef(def)} tabelas={def.progressao?.classes.map(t => ({ id: t.id, nome: t.nome })) ?? []} mudar={o => mudar(d => ({ ...d, campos: d.campos.map((x, k) => k === i ? { ...x, opcoes: o } : x) }))} />}
+            {c.tipo === 'escolha' && <EditorOpcoes opcoes={(c.opcoes as OpcaoDef[]) ?? []} alvos={alvosDoDef(def)} tabelas={def.progressao?.classes.map(t => ({ id: t.id, nome: t.nome })) ?? []} atributos={def.atributos.flatMap(a => typeof a.id === 'string' && a.id ? [{ id: a.id, nome: String(a.nome ?? a.id) }] : [])} mudar={o => mudar(d => ({ ...d, campos: d.campos.map((x, k) => k === i ? { ...x, opcoes: o } : x) }))} />}
             {c.tipo === 'escolha' && ((c.opcoes as OpcaoDef[]) ?? []).some(o => o.progressao) && <label className="flex flex-wrap items-center gap-2 text-xs">O nível desta escolha fica em
               <select aria-label="Campo do nível desta escolha" value={String(c.nivel ?? '')} onChange={e => mudar(d => ({ ...d, campos: d.campos.map((x, k) => k === i ? { ...x, nivel: e.target.value || undefined } : x) }))} className={pequeno}>
                 <option value="">o campo da tabela</option>{def.campos.filter(x => x.tipo === 'numero').map(x => <option key={x.id} value={x.id}>{x.nome}</option>)}</select>

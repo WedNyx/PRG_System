@@ -19,7 +19,7 @@ export const GET = rota(async req => {
 /** Criar, salvar, publicar/despublicar e excluir (só o autor). */
 export const POST = rota(async req => {
   const eu = await ator(req)
-  const b = await lerJson(req, 150_000) as Record<string, unknown>
+  const b = await lerJson(req, 500_000) as Record<string, unknown>
   if (b.acao === 'criar' || b.acao === 'salvar') {
     let uuid: string
     if (b.acao === 'criar') {

@@ -35,6 +35,7 @@ import { enviarImagem } from './enviarImagem'
 import { LUZES_PRONTAS, MAX_GRADE, type AreaNevoa, type LuzToken } from '@/lib/nuvem/mesa'
 import { btn, input, msg } from './estilos'
 import AnimacaoAssim from '@/components/fichas/AnimacaoAssim'
+import { iconeNivel, nomeNivel, type NivelForma } from '@/lib/sistemas/extrasFicha'
 import { resultadoAssim, type DadoAssim } from '@/lib/sistemas/assimilacao'
 import { marcaAssim } from '@/components/dados/RolagemAssim'
 import { DecisoesMestre, ConfigCombate, DescansoGrupo, JanelaAtaque, PainelFichas, PainelMorte, chaveFonte, useFichasMesa, type DadosAtaque, type EstadoAtaque, type Morte } from './Combate'
@@ -43,7 +44,8 @@ import FichaNaMesa from './FichaNaMesa'
 import { DanoEmVarios, PainelIniciativa } from './Iniciativa'
 
 type Cena = { id: string; nome: string; mapa_url: string | null; grid_cols: number; grid_rows: number; fog_ativo: boolean; fog_revelado: string[]; ativa: boolean; camadas: Camada[]; tokens_travados: boolean; fog_areas?: AreaNevoa[] | null; areas_efeito?: unknown; paredes?: unknown; visao_dinamica?: boolean | null; visao_alcance?: number | null; escuridao?: number | null; luz_revela_nevoa?: boolean | null }
-type Token = { id: string; nome: string; cor: string; imagem_url: string | null; x: number; y: number; visivel: boolean; npc: boolean; hp_atual: number | null; hp_max: number | null; condicoes: string[]; condicoes_rodadas?: Record<string, number> | null; condicoes_dano?: Record<string, string> | null; morte?: Morte | null; dono_id: string | null; ficha_id: string | null; ficha_modelo?: string | null; movimento: 'dono' | 'todos' | 'mestre'; tamanho: number; luz?: LuzToken | null; visao?: VisaoToken | null }
+type Token = { id: string; nome: string; cor: string; imagem_url: string | null; x: number; y: number; visivel: boolean; npc: boolean; hp_atual: number | null; hp_max: number | null; condicoes: string[]; condicoes_rodadas?: Record<string, number> | null; condicoes_dano?: Record<string, string> | null; morte?: Morte | null; dono_id: string | null; ficha_id: string | null; ficha_modelo?: string | null; movimento: 'dono' | 'todos' | 'mestre'; tamanho: number; luz?: LuzToken | null; visao?: VisaoToken | null
+  /** v0.38.0: transformação ativa da ficha ligada (a imagem já vem trocada). */ forma?: { nome: string; nivel?: string } | null }
 export type Evento = { id: number; tipo: 'chat' | 'rolagem' | 'sistema' | 'ataque'; dados?: DadosAtaque | null; visibilidade: 'publica' | 'mestre' | 'privada'; autor_id: string | null; destinatario_id: string | null; personagem: string | null; texto: string | null; expressao: string | null; resultados: number[] | null; total: number | null; criado_em: string; autor: { apelido: string } | null }
 type Iniciativa = { id: string; nome: string; valor: number; tokenId?: string | null }
 export type Estado = {
@@ -748,6 +750,7 @@ function TokenModal({ t, admin, eu, acao, campanhaId, fechar, atacar, abrirFicha
         <button type="button" onClick={fechar} aria-label="Fechar" className="rounded p-1 hover:bg-(--s-34294f)"><X size={18} /></button></div>
       {atacar && <button type="button" onClick={atacar} className="mt-3 w-full rounded-xl bg-gradient-to-r from-[#b91c1c] to-(--a-7c3aed) p-2.5 font-bold shadow-[0_0_14px_#b91c1c55]">⚔️ Atacar</button>}
       {abrirFicha && <button type="button" onClick={abrirFicha} className={btn + ' mt-2 w-full justify-center'}><ScrollText size={14} /> Abrir a ficha (poderes, itens, testes)</button>}
+      {t.forma && <p className="mt-2 rounded-lg border border-(--a-b99bff)/60 bg-(--s-2b2140) p-2 text-xs text-white" data-token-forma>{iconeNivel(t.forma.nivel)} Transformado: <strong>{t.forma.nome}</strong>{nomeNivel(t.forma.nivel as NivelForma) ? ` (${nomeNivel(t.forma.nivel as NivelForma)})` : ''}. Os golpes da forma aparecem nos ataques; o resto está na ficha.</p>}
       {t.ficha_id && <p className="mt-2 text-[11px] text-(--a-a99bbb)">📜 Ligado a uma ficha: a vida é a da ficha.</p>}
       {t.ficha_modelo && <p className="mt-2 text-[11px] text-(--a-a99bbb)">👥 Cópia de uma ficha de NPC: ataques, testes e imagem vêm dela; a vida é deste token.</p>}
       {t.ficha_id && !t.hp_max && !hp && <p className="mt-2 rounded-lg bg-[#3a2a14]/80 p-2 text-[11px] text-[#f6dca8]">⚠️ A ficha está com a vida zerada e sem máximo. Preencha a vida na ficha para o dano contar.</p>}

@@ -228,7 +228,9 @@ export const GET = rota<Ctx>(async (req, { params }) => {
   const vidas = ligados.length ? await vidaDasFichas(ligados).catch(() => ({} as Awaited<ReturnType<typeof vidaDasFichas>>)) : {}
   const tokensVivos = (tokens as Record<string, unknown>[]).map(t => {
     const v = t.ficha_id && !vidas[t.ficha_id as string]?.semVida ? vidas[t.ficha_id as string] : undefined, m = vidas[(t.ficha_id ?? t.ficha_modelo) as string]
-    return { ...t, ...(v ? { hp_atual: v.atual, hp_max: v.max } : {}), ...(!t.imagem_url && m?.retrato ? { imagem_url: m.retrato } : {}) }
+    // v0.38.0: transformado, o token mostra a imagem da forma (se tiver) e o nome dela.
+    return { ...t, ...(v ? { hp_atual: v.atual, hp_max: v.max } : {}), ...(m?.forma?.imagem ? { imagem_url: m.forma.imagem } : !t.imagem_url && m?.retrato ? { imagem_url: m.retrato } : {}),
+      ...(m?.forma ? { forma: { nome: m.forma.nome, ...(m.forma.nivel ? { nivel: m.forma.nivel } : {}) } } : {}) }
   })
   return ok({
     campanha: { id: camp.id, nome: camp.nome, sistema: camp.sistema, meuPapel: papel as Papel }, combate: lerRegrasCombate(camp.combate),

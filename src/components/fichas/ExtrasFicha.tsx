@@ -2,11 +2,13 @@
 
 import { useState } from 'react'
 import { toast } from 'sonner'
-import { Dice5, Lock, Pencil, Plus, RotateCcw, Trash2, Undo2 } from 'lucide-react'
+import { Dice5, ImagePlus, Loader2, Lock, Pencil, Plus, RotateCcw, Trash2, Undo2 } from 'lucide-react'
+import { enviarImagemNuvem, NUVEM_ATIVA } from '@/lib/nuvem/cliente'
 import type { DadosFicha, Sistema } from '@/lib/sistemas/tipos'
 import {
   chave, desfazerUso, dispensar, expressaoValida, fonteDoCusto, formaAtiva, invocacaoAtiva, invocar, novoCombate, novoId, passarTurno,
   restaurarForma, temExtra, transformar, turnosInvocacao, usarGolpe, usosGastos, vidaInvocacao, voltarAoNormal, comMarcas,
+  formasDaOrigem, temFormas, imagemDaForma, atributoNaForma, mexeEmAtributos, nomeNivel, iconeNivel, type FormaDaOrigem,
   type Efeito, type Forma, type Golpe, type HabilidadeMarca, type Invocacao, type MarcaPersonagem,
 } from '@/lib/sistemas/extrasFicha'
 
@@ -143,18 +145,54 @@ export function SecaoMarcas(p: PropsExtras) {
 /* ---------------- Transformações ---------------- */
 export function SecaoFormas(p: PropsExtras) {
   const formas = p.d.formas ?? []
-  const ativa = formaAtiva(p.d)
+  const origem = formasDaOrigem(p.s, p.d)
+  const ativa = formaAtiva(p.d, p.s)
+  const proprias = temExtra(p.s, 'formas')
   const [editando, setEditando] = useState<string | null>(null)
   const salvar = (lista: Forma[]) => p.onChange({ ...p.d, formas: lista })
   const mudar = (id: string, f: Partial<Forma>) => salvar(formas.map(x => x.id === id ? { ...x, ...f } : x))
   const nova = () => { const id = novoId(); salvar([...formas, { id, nome: 'Nova forma', atributos: {}, golpes: [] }]); setEditando(id) }
+  // Campos de escolha com transformações (ex.: Akuma no Mi, Raça): para avisar o que escolher quando nada foi escolhido.
+  const camposComFormas = p.s.campos.filter(c => c.opcoes?.some(o => o.formas?.length)).map(c => c.nome)
+  const grupos = origem.reduce<{ chave: string; itens: FormaDaOrigem[] }[]>((acc, x) => {
+    const k = x.campoId + ':' + x.opcao, g = acc.find(a => a.chave === k)
+    if (g) g.itens.push(x); else acc.push({ chave: k, itens: [x] }); return acc
+  }, [])
   return <div className="space-y-4">
-    <div className={card + ' !p-3'}>
-      <p className="text-sm text-white">{ativa ? <>Agora em: <strong className="text-(--ficha-acento)">{ativa.nome}</strong></> : 'Forma normal'}</p>
-      <p className={dica}>A ficha normal fica guardada. Transformar tira o custo da essência normal; a forma tem vida e essência próprias, se você escrever.</p>
-      {ativa && !p.somenteLeitura && <button type="button" className={botao + ' mt-2'} onClick={() => p.onChange(voltarAoNormal(p.d))}>Voltar ao normal</button>}
+    <div className={card + ' !p-3'} data-forma-atual>
+      <div className="flex flex-wrap items-center gap-3">
+        {ativa && imagemDaForma(p.d, ativa) && <span className="h-12 w-12 shrink-0 rounded-full border-2 border-(--ficha-acento) bg-cover bg-center" style={{ backgroundImage: `url("${imagemDaForma(p.d, ativa)}")` }} aria-hidden />}
+        <div className="min-w-0 flex-1">
+          <p className="text-sm text-white">{ativa ? <>Agora em: <strong className="text-(--ficha-acento)">{ativa.nome}</strong>{ativa.nivel ? ` · ${nomeNivel(ativa.nivel)}` : ''}</> : 'Forma normal'}</p>
+          <p className={dica}>A ficha normal fica guardada por baixo. Transformado, a forma aparece por cima dela (e o token na mesa troca de imagem).</p>
+        </div>
+        {ativa && !p.somenteLeitura && <button type="button" className={botao} onClick={() => p.onChange(voltarAoNormal(p.d))}>Voltar ao normal</button>}
+      </div>
     </div>
-    {formas.map(f => {
+    {camposComFormas.length > 0 && !origem.length && <p className={card + ' !p-3 text-sm text-(--a-cfc0df)'} data-sem-origem>Escolha {camposComFormas.join(' ou ')} na parte Principal para ver as transformações do personagem.</p>}
+    {grupos.map(g => {
+      const x0 = g.itens[0]
+      return <div key={g.chave} className="space-y-3" data-grupo-formas={x0.opcao}>
+        <p className="flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-widest text-(--a-a998bd)">{x0.campo}: <span className="normal-case tracking-normal text-white">{x0.opcao}</span>
+          {x0.origem && <span className={chip + ' normal-case tracking-normal'}>{x0.origem === 'canonica' ? 'Canônica' : 'Inventada'}</span>}</p>
+        {g.itens.map(({ forma: f }) => {
+          const on = ativa?.id === f.id
+          return <section key={f.id} className={card + (on ? ' ring-2 ring-(--ficha-acento)' : '')} aria-label={'Transformação: ' + f.nome} data-forma-sistema={f.id}>
+            <Cabecalho icone={iconeNivel(f.nivel)} nome={f.nome} somenteLeitura={p.somenteLeitura}>
+              {f.nivel && <span className={chip}>{nomeNivel(f.nivel)}</span>}
+              {!p.somenteLeitura && (on ? <span className={chip + ' !border-(--ficha-acento) !text-(--ficha-acento)'}>Ativa</span>
+                : <button type="button" className={forte} onClick={() => aplicar(transformar(p.s, p.d, f), p.onChange)}>Transformar{(f.custo ?? 0) > 0 ? ` (−${f.custo})` : ''}</button>)}
+            </Cabecalho>
+            <div className="flex flex-col gap-3 sm:flex-row">
+              <ImagemForma p={p} f={f} />
+              <div className="min-w-0 flex-1"><FormaResumo f={f} p={p} ativa={on} /></div>
+            </div>
+          </section>
+        })}
+      </div>
+    })}
+    {proprias && origem.length > 0 && <p className="pt-2 text-xs font-semibold uppercase tracking-widest text-(--a-a998bd)">Formas do personagem</p>}
+    {proprias && formas.map(f => {
       const ed = editando === f.id, on = ativa?.id === f.id
       const mudarGolpe = (i: number, g: Golpe) => mudar(f.id, { golpes: f.golpes.map((x, k) => k === i ? g : x) })
       return <section key={f.id} className={card + (on ? ' ring-2 ring-(--ficha-acento)' : '')} aria-label={'Transformação: ' + f.nome}>
@@ -182,10 +220,33 @@ export function SecaoFormas(p: PropsExtras) {
             <button type="button" className={botao} onClick={() => mudar(f.id, { golpes: [...f.golpes, { id: novoId(), nome: 'Novo golpe' }] })}><Plus size={13} /> Golpe</button>
             <button type="button" className={botao + ' !text-red-300'} onClick={() => { p.onChange({ ...comMarcas(p.d, on ? { [chave.formaAtiva]: null } : {}), formas: formas.filter(x => x.id !== f.id) }); setEditando(null) }}><Trash2 size={13} /> Remover forma</button>
           </div>
-        </div> : <FormaResumo f={f} p={p} ativa={on} />}
+        </div> : <div className="flex flex-col gap-3 sm:flex-row"><ImagemForma p={p} f={f} vazia /><div className="min-w-0 flex-1"><FormaResumo f={f} p={p} ativa={on} /></div></div>}
       </section>
     })}
-    {!p.somenteLeitura && <button type="button" className={forte} onClick={nova}><Plus size={14} /> Nova transformação</button>}
+    {proprias && !p.somenteLeitura && <button type="button" className={forte} onClick={nova}><Plus size={14} /> Nova transformação</button>}
+  </div>
+}
+
+/** Imagem da forma (v0.38.0): a do autor ou uma que o jogador envia para o personagem. É a que o token usa na mesa. */
+function ImagemForma({ p, f, vazia }: { p: PropsExtras; f: Forma; vazia?: boolean }) {
+  const [enviando, setEnviando] = useState(false)
+  const url = imagemDaForma(p.d, f), propria = !!p.d.imagensFormas?.[f.id]
+  const pode = !p.somenteLeitura && NUVEM_ATIVA
+  if (!url && (vazia || !pode)) return vazia && pode ? trocarImagem() : null
+  function trocarImagem() {
+    return <label className={botao + ' cursor-pointer ' + (enviando ? 'pointer-events-none opacity-60' : '')}>{enviando ? <Loader2 size={13} className="animate-spin" /> : <ImagePlus size={13} />} {url ? 'Trocar' : 'Imagem da forma'}
+      <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" aria-label={'Imagem da forma ' + f.nome} onChange={e => { const a = e.target.files?.[0]; e.target.value = ''; if (a) void enviar(a) }} /></label>
+  }
+  async function enviar(a: File) {
+    setEnviando(true)
+    try { const u = await enviarImagemNuvem('imagens', a, 900); p.onChange({ ...p.d, imagensFormas: { ...(p.d.imagensFormas ?? {}), [f.id]: u } }) }
+    catch (e) { toast.error(e instanceof Error ? e.message : 'Falha ao enviar a imagem.') } finally { setEnviando(false) }
+  }
+  const tirar = () => { const m = { ...(p.d.imagensFormas ?? {}) }; delete m[f.id]; p.onChange({ ...p.d, imagensFormas: m }) }
+  return <div className="w-full shrink-0 space-y-1 sm:w-32" data-imagem-forma>
+    {url ? <div className="aspect-square w-full max-w-40 rounded-xl border border-(--a-3d3152) bg-cover bg-center sm:w-32" style={{ backgroundImage: `url("${url}")` }} role="img" aria-label={'Imagem de ' + f.nome} />
+      : <div className="flex aspect-square w-full max-w-40 items-center justify-center rounded-xl border border-dashed border-(--a-5e4b78) text-3xl sm:w-32" aria-hidden>{iconeNivel(f.nivel)}</div>}
+    {pode && <div className="flex flex-wrap gap-1">{trocarImagem()}{propria && <button type="button" className={botao} onClick={tirar}>{f.imagem ? 'Usar a do sistema' : 'Tirar'}</button>}</div>}
   </div>
 }
 
@@ -203,8 +264,8 @@ function FormaResumo({ f, p, ativa }: { f: Forma; p: PropsExtras; ativa: boolean
       {f.vidaMax !== undefined && <Contador rotulo="❤️ Vida da forma" atual={vida} max={f.vidaMax} mudar={n => set(chave.vidaForma(f.id), n)} desabilitado={p.somenteLeitura} cor="#f87171" />}
       {f.essenciaMax !== undefined && <Contador rotulo="💫 Essência da forma" atual={pe} max={f.essenciaMax} mudar={n => set(chave.peForma(f.id), n)} desabilitado={p.somenteLeitura} cor="#8fd3ff" />}
     </div>}
-    {p.s.atributos.length > 0 && Object.keys(f.atributos).length > 0 && <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">{p.s.atributos.map(a => {
-      const base = Number(p.d.atributos[a.id] ?? a.padrao) || 0, v = f.atributos[a.id] ?? base, dif = v - base
+    {p.s.atributos.length > 0 && mexeEmAtributos(f) && <div className="grid grid-cols-3 gap-2 sm:grid-cols-6" data-atributos-forma>{p.s.atributos.map(a => {
+      const base = Number(p.d.atributos[a.id] ?? a.padrao) || 0, v = atributoNaForma(f, a.id, base), dif = v - base
       return <div key={a.id} className="rounded-xl border border-(--a-3d3152) bg-(--s-171325) p-2 text-center" title={a.nome}>
         <p className="text-[10px] font-bold uppercase tracking-widest text-(--ficha-acento)">{a.id}</p>
         <p className="text-xl font-black text-white">{v}</p>
@@ -300,7 +361,7 @@ export function SecaoEfeitos(p: PropsExtras) {
 
 /** No Principal: forma ativa, invocações em campo e efeitos valendo, para não precisar trocar de aba no combate. */
 export function ResumoExtras(p: PropsExtras & { ir: (secao: string) => void }) {
-  const f = temExtra(p.s, 'formas') ? formaAtiva(p.d) : null
+  const f = temFormas(p.s) ? formaAtiva(p.d, p.s) : null
   const inv = temExtra(p.s, 'invocacoes') ? (p.d.invocacoes ?? []).filter(i => invocacaoAtiva(p.d, i)) : []
   const ef = temExtra(p.s, 'efeitos') ? (p.d.efeitos ?? []).filter(e => e.nome && e.turnos !== 0) : []
   if (!f && !inv.length && !ef.length) return null
@@ -308,12 +369,10 @@ export function ResumoExtras(p: PropsExtras & { ir: (secao: string) => void }) {
     <h3 className={titulo + ' mb-3'}>⚡ Em jogo agora</h3>
     <div className="space-y-3">
       {f && <div className="rounded-xl border border-(--ficha-acento) p-3">
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><p className="text-sm text-white">🐺 Transformado em <strong>{f.nome}</strong></p>
-          <span className="flex gap-2"><button type="button" className={botao} onClick={() => p.ir('formas')}>Ver golpes</button>{!p.somenteLeitura && <button type="button" className={botao} onClick={() => p.onChange(voltarAoNormal(p.d))}>Voltar ao normal</button>}</span></div>
-        <div className="grid gap-2 sm:grid-cols-2">
-          {f.vidaMax !== undefined && <Contador rotulo="❤️ Vida da forma" atual={Number(p.d.marcas?.[chave.vidaForma(f.id)] ?? f.vidaMax)} max={f.vidaMax} mudar={n => p.onChange(comMarcas(p.d, { [chave.vidaForma(f.id)]: Math.max(0, n) }))} desabilitado={p.somenteLeitura} cor="#f87171" />}
-          {f.essenciaMax !== undefined && <Contador rotulo="💫 Essência da forma" atual={Number(p.d.marcas?.[chave.peForma(f.id)] ?? f.essenciaMax)} max={f.essenciaMax} mudar={n => p.onChange(comMarcas(p.d, { [chave.peForma(f.id)]: Math.max(0, n) }))} desabilitado={p.somenteLeitura} cor="#8fd3ff" />}
-        </div>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><p className="flex items-center gap-2 text-sm text-white">{imagemDaForma(p.d, f) ? <span className="h-8 w-8 shrink-0 rounded-full border border-(--ficha-acento) bg-cover bg-center" style={{ backgroundImage: `url("${imagemDaForma(p.d, f)}")` }} aria-hidden /> : <span aria-hidden>{iconeNivel(f.nivel)}</span>}<span>Transformado em <strong>{f.nome}</strong>{f.nivel ? ` (${nomeNivel(f.nivel)})` : ''}</span></p>
+          <span className="flex gap-2"><button type="button" className={botao} onClick={() => p.ir('formas')}>Ver a forma</button>{!p.somenteLeitura && <button type="button" className={botao} onClick={() => p.onChange(voltarAoNormal(p.d))}>Voltar ao normal</button>}</span></div>
+        {/* v0.38.0: a forma por cima da ficha, com tudo dela (imagem, atributos, golpes, vida e essência). */}
+        <div className="flex flex-col gap-3 sm:flex-row" data-camada-forma><ImagemForma p={p} f={f} /><div className="min-w-0 flex-1"><FormaResumo f={f} p={p} ativa /></div></div>
       </div>}
       {inv.map(i => <div key={i.id} className="rounded-xl border border-(--a-3d3152) p-3">
         <div className="mb-1 flex flex-wrap items-center justify-between gap-2"><p className="text-sm text-white">🐻 {i.nome}{turnosInvocacao(p.d, i) !== undefined ? ` · ${turnosInvocacao(p.d, i)} turno(s)` : ''}</p>

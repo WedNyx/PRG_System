@@ -27,6 +27,16 @@ export function versaoValida(versao: string): boolean {
 
 export const VERSOES: Versao[] = [
   {
+    versao: '0.37.6', data: '2026-11-28',
+    titulo: 'Transformações nas opções da ficha (Akuma no Mi, raças…)',
+    itens: [
+      'No construtor de sistemas, cada opção de uma escolha (ex.: uma Akuma no Mi ou uma raça) pode ter até 4 transformações: híbrida, completa ou outra. Cada uma tem imagem, descrição, poderes, custo, vida e essência próprias. Mudar atributos é opcional.',
+      'As opções podem ser marcadas como canônicas ou inventadas, só para organizar. Agora cabem até 80 opções numa escolha.',
+      'Na ficha, quem escolheu a opção vê as transformações dela. Ao tocar em “Transformar”, a forma aparece por cima da ficha normal, que fica guardada por baixo. Cada jogador pode trocar a imagem da forma pela do personagem dele.',
+      'Na mesa, o token de quem se transformou troca para a imagem da forma, ganha um selo e mostra o nome dela. Os poderes da forma que têm dado entram nos ataques.',
+    ],
+  },
+  {
     versao: '0.37.5', data: '2026-11-28',
     titulo: 'Proteções do navegador e código mais saudável',
     itens: [

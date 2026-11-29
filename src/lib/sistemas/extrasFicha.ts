@@ -9,6 +9,7 @@
  * (vida da forma, usos gastos, forma ativa…) fica em `marcas`, junto das outras marcações. Funções puras, testadas.
  */
 import type { DadosFicha, Sistema } from './tipos'
+import { imagemDaPlataforma } from '../imagens'
 
 export type ExtraFicha = 'marcas' | 'formas' | 'invocacoes' | 'efeitos'
 export const EXTRAS: { id: ExtraFicha; nome: string; icone: string; descricao: string }[] = [
@@ -28,7 +29,15 @@ export type Golpe = { id: string; nome: string; expressao?: string; custo?: numb
 export type HabilidadeMarca = Golpe & { nivel: number }
 export type MarcaPersonagem = { id: string; nome: string; nivel: number; texto?: string; habilidades: HabilidadeMarca[] }
 export type Forma = { id: string; nome: string; custo?: number; requisito?: string; vidaMax?: number; essenciaMax?: number
-  atributos: Record<string, number>; deslocamento?: string; pericias?: string; golpes: Golpe[]; texto?: string }
+  atributos: Record<string, number>; deslocamento?: string; pericias?: string; golpes: Golpe[]; texto?: string
+  /** v0.38.0 (formas do sistema, ligadas a uma opção): nível da forma, imagem padrão e bônus opcionais nos atributos (somam ao valor do personagem). */
+  nivel?: NivelForma; imagem?: string; bonus?: Record<string, number> }
+export type NivelForma = 'hibrida' | 'completa' | 'outra'
+export const NIVEIS_FORMA: { id: NivelForma; nome: string; icone: string }[] = [
+  { id: 'hibrida', nome: 'Híbrida', icone: '🌗' }, { id: 'completa', nome: 'Completa', icone: '🌕' }, { id: 'outra', nome: 'Outra', icone: '✨' },
+]
+export const nomeNivel = (n?: NivelForma) => NIVEIS_FORMA.find(x => x.id === n)?.nome
+export const iconeNivel = (n?: string) => NIVEIS_FORMA.find(x => x.id === n)?.icone ?? '🐉'
 export type Invocacao = { id: string; nome: string; custo?: number; vidaMax?: number; duracao?: number; golpes: Golpe[]; texto?: string }
 export type Efeito = { id: string; nome: string; alvo?: string; turnos?: number; texto?: string }
 
@@ -55,10 +64,29 @@ function lerGolpe(v: unknown, usados: Set<string>): Golpe | null {
 }
 const lerGolpes = (v: unknown, usados: Set<string>) => (Array.isArray(v) ? v : []).slice(0, LIM.golpes).map(g => lerGolpe(g, usados)).filter((g): g is Golpe => !!g)
 
+/**
+ * Formas que o AUTOR liga a uma opção (v0.38.0). Cada opção tem até 4 (ex.: Híbrida e Completa).
+ * `usados`: ids já usados no sistema inteiro (as formas e os golpes ficam com ids únicos e estáveis entre salvamentos).
+ * Os bônus nos atributos são opcionais: o autor decide se a forma mexe em números.
+ */
+export const LIM_FORMAS_OPCAO = 4
+export function lerFormasDoAutor(v: unknown, usados: Set<string>, atributos?: Set<string>): Forma[] {
+  return (Array.isArray(v) ? v : []).slice(0, LIM_FORMAS_OPCAO).flatMap(x => {
+    const o = obj(x), nome = txt(o.nome, 80); if (!nome) return []
+    const bonus: Record<string, number> = {}
+    for (const [k, n] of Object.entries(obj(o.bonus)).slice(0, 20)) { const b = inteiro(n, -99, 99); if (/^[A-Za-z0-9_]{1,24}$/.test(k) && b && (!atributos || atributos.has(k))) bonus[k] = b }
+    const nivel = o.nivel === 'hibrida' || o.nivel === 'completa' || o.nivel === 'outra' ? o.nivel : undefined
+    return [{ id: idOk(o.id, usados), nome, atributos: {}, golpes: lerGolpes(o.golpes, usados), ...opcional({
+      nivel, imagem: imagemDaPlataforma(o.imagem) ? o.imagem : undefined, bonus: Object.keys(bonus).length ? bonus : undefined,
+      custo: inteiro(o.custo, 0, 999) || undefined, vidaMax: inteiro(o.vidaMax, 0, 99999), essenciaMax: inteiro(o.essenciaMax, 0, 99999),
+      deslocamento: txt(o.deslocamento, 60) || undefined, pericias: txt(o.pericias, 300) || undefined, texto: txt(o.texto, LIM.texto) || undefined }) } as Forma]
+  })
+}
+
 /** Os ids de golpes são únicos na ficha inteira (o contador de usos é `u_<id>`). */
 export function lerExtrasDaFicha(d: Partial<DadosFicha>) {
   const usados = new Set<string>()
-  const out: Pick<DadosFicha, 'marcasPoder' | 'formas' | 'invocacoes' | 'efeitos'> = {}
+  const out: Pick<DadosFicha, 'marcasPoder' | 'formas' | 'imagensFormas' | 'invocacoes' | 'efeitos'> = {}
   if (d.marcasPoder !== undefined) out.marcasPoder = (Array.isArray(d.marcasPoder) ? d.marcasPoder : []).slice(0, LIM.marcas).flatMap(v => {
     const o = obj(v), nome = txt(o.nome, 80); if (!nome) return []
     const habilidades = (Array.isArray(o.habilidades) ? o.habilidades : []).slice(0, LIM.habilidades).flatMap(h => {
@@ -75,6 +103,8 @@ export function lerExtrasDaFicha(d: Partial<DadosFicha>) {
       essenciaMax: inteiro(o.essenciaMax, 0, 99999), deslocamento: txt(o.deslocamento, 60) || undefined, pericias: txt(o.pericias, 300) || undefined,
       texto: txt(o.texto, LIM.texto) || undefined }) }]
   })
+  if (d.imagensFormas !== undefined) out.imagensFormas = Object.fromEntries(Object.entries(obj(d.imagensFormas)).slice(0, 40)
+    .filter(([k, u]) => /^[a-z0-9]{1,12}$/.test(k) && imagemDaPlataforma(u)) as [string, string][])
   if (d.invocacoes !== undefined) out.invocacoes = (Array.isArray(d.invocacoes) ? d.invocacoes : []).slice(0, LIM.invocacoes).flatMap(v => {
     const o = obj(v), nome = txt(o.nome, 80); if (!nome) return []
     return [{ id: idOk(o.id, usados), nome, golpes: lerGolpes(o.golpes, usados), ...opcional({ custo: inteiro(o.custo, 0, 999) || undefined,
@@ -102,7 +132,30 @@ export function comMarcas(d: DadosFicha, mud: Record<string, boolean | number | 
   return { ...d, marcas: m }
 }
 export const usosGastos = (d: DadosFicha, g: Golpe) => numM(d.marcas, chave.uso(g.id)) ?? 0
-export const formaAtiva = (d: DadosFicha) => { const id = d.marcas?.[chave.formaAtiva]; return typeof id === 'string' ? d.formas?.find(f => f.id === id) ?? null : null }
+/** Forma de onde veio: do sistema (opção escolhida num campo, ex.: Akuma no Mi) ou criada na própria ficha. */
+export type FormaDaOrigem = { forma: Forma; campo: string; campoId: string; opcao: string; origem?: 'canonica' | 'inventada' }
+/** Formas que as opções escolhidas na ficha liberam (v0.38.0): Akuma no Mi “Fruta do Fogo” → Híbrida e Completa. */
+export function formasDaOrigem(s: Sistema | undefined, d: Pick<DadosFicha, 'campos'>): FormaDaOrigem[] {
+  if (!s) return []
+  return s.campos.flatMap(c => {
+    if (c.tipo !== 'escolha') return []
+    const v = typeof d.campos?.[c.id] === 'string' ? String(d.campos[c.id]).trim().toLowerCase() : ''
+    const o = v ? c.opcoes?.find(x => x.nome.toLowerCase() === v) : undefined
+    return (o?.formas ?? []).map(forma => ({ forma, campo: c.nome, campoId: c.id, opcao: o!.nome, ...(o!.origem ? { origem: o!.origem } : {}) }))
+  })
+}
+/** O sistema tem transformações: ligou a parte “Transformações” ou alguma opção dá formas. */
+export const temFormas = (s: Sistema) => temExtra(s, 'formas') || s.campos.some(c => c.opcoes?.some(o => (o.formas?.length ?? 0) > 0))
+/** Forma ativa agora (da ficha ou, com o sistema, das opções escolhidas). Opção trocada: a forma some e a ficha volta ao normal. */
+export const formaAtiva = (d: DadosFicha, s?: Sistema) => {
+  const id = d.marcas?.[chave.formaAtiva]; if (typeof id !== 'string') return null
+  return d.formas?.find(f => f.id === id) ?? formasDaOrigem(s, d).find(x => x.forma.id === id)?.forma ?? null
+}
+/** Imagem da forma: a que o jogador escolheu para o personagem ou a padrão do autor. */
+export const imagemDaForma = (d: Pick<DadosFicha, 'imagensFormas'>, f: Forma) => d.imagensFormas?.[f.id] ?? f.imagem ?? null
+/** Valor do atributo na forma: o escrito na forma (formas da ficha) ou o normal + o bônus do autor. */
+export const atributoNaForma = (f: Forma, id: string, base: number) => f.atributos[id] ?? base + (f.bonus?.[id] ?? 0)
+export const mexeEmAtributos = (f: Forma) => Object.keys(f.atributos).length > 0 || Object.keys(f.bonus ?? {}).length > 0
 
 /** Recurso de onde sai o custo das habilidades: o primeiro cujo nome fala de essência, mana, PE ou MP. */
 export function recursoDeCusto(s: Sistema): string | null {
@@ -110,7 +163,7 @@ export function recursoDeCusto(s: Sistema): string | null {
 }
 /** De onde sai o custo agora: da forma ativa (se ela tiver essência própria) ou do recurso da ficha. */
 export function fonteDoCusto(s: Sistema, d: DadosFicha): { tipo: 'forma'; id: string; atual: number; max: number } | { tipo: 'recurso'; id: string; atual: number; max: number } | null {
-  const f = formaAtiva(d)
+  const f = formaAtiva(d, s)
   if (f && f.essenciaMax !== undefined) return { tipo: 'forma', id: f.id, atual: numM(d.marcas, chave.peForma(f.id)) ?? f.essenciaMax, max: f.essenciaMax }
   const r = recursoDeCusto(s); if (!r) return null
   return { tipo: 'recurso', id: r, atual: Number(d.recursos[r]?.atual) || 0, max: Number(d.recursos[r]?.max) || 0 }

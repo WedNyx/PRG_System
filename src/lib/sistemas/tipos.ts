@@ -4,7 +4,11 @@
 /** `vars`: números que a opção define para as fórmulas (ex.: Guerreiro → pv_ini 20). Sem escolha, valem 0. */
 export type OpcaoCampo = { nome: string; descricao?: string; bonus?: { alvo: string; valor: number }[]; progressao?: string; vars?: Record<string, number>
   /** D&D: opção de livro comercial (id em dnd2024Fontes) — só aparece se o mestre liberar a fonte. */
-  fonte?: string }
+  fonte?: string
+  /** Transformações que a opção dá (v0.38.0): ex.: Akuma no Mi → forma híbrida e completa; Raça → forma da raça. O autor escreve; a ficha mostra como camada. */
+  formas?: import('./extrasFicha').Forma[]
+  /** Só um rótulo para o autor organizar (v0.38.0): opção que segue a obra original ou inventada por ele. */
+  origem?: 'canonica' | 'inventada' }
 export type CampoDef = { id: string; nome: string; tipo: 'texto' | 'numero' | 'area' | 'escolha'; padrao?: string | number; opcoes?: OpcaoCampo[]; /** Escolha de classe: campo de número com o nível dela (multiclasse). */ nivel?: string
   /** Explicação curta que aparece na ficha (v0.35.6). */ dica?: string
   /** Lista só de sugestão (v0.36.6): a conferência não cobra o campo. */ sugestao?: boolean }
@@ -161,6 +165,8 @@ export type DadosFicha = {
   /** Partes extras (v0.36.0, ver extrasFicha.ts): o que o personagem tem. O que muda no jogo fica em `marcas`. */
   marcasPoder?: import('./extrasFicha').MarcaPersonagem[]
   formas?: import('./extrasFicha').Forma[]
+  /** Imagem que o jogador escolheu para cada transformação do personagem (v0.38.0; id da forma → imagem da plataforma). Vale também para as formas do sistema. */
+  imagensFormas?: Record<string, string>
   invocacoes?: import('./extrasFicha').Invocacao[]
   efeitos?: import('./extrasFicha').Efeito[]
   /** Livro do Jogador e suplementos escolhidos para ESTA ficha (mestre autoriza na campanha). */

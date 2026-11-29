@@ -11,7 +11,7 @@ import type { DadosFicha, FichaManual as Manual, Sistema } from '@/lib/sistemas/
 import { montarRolagem, rolarExpressao } from '@/lib/dice'
 import AcoesRapidas from './AcoesRapidas'
 import { ResumoExtras, SecaoEfeitos, SecaoFormas, SecaoInvocacoes, SecaoMarcas } from './ExtrasFicha'
-import { temExtra } from '@/lib/sistemas/extrasFicha'
+import { temExtra, temFormas } from '@/lib/sistemas/extrasFicha'
 import { FICHA_OFICIAL } from '@/lib/sistemas/fichaOficial'
 import PainelDoSistema, { FaixaDoSistema, RECURSOS_NO_PAINEL } from './PaineisSistema'
 import AtributosLua from './AtributosLua'
@@ -198,7 +198,7 @@ export default function FichaManual({ sistema: s, dados: d, onChange, somenteLei
     { id: 'principal', icone: '❤️', nome: 'Principal', sub: 'Identidade, valores e recursos', ajuda: 'Preencha os dados do personagem, os valores (CA, Defesa…) e o máximo de cada recurso. Nada é calculado: o que você digita é o que vale. Embaixo ficam as ações rápidas: armas equipadas e poderes, para rolar com um toque.', ok: true },
     { id: 'atributos', icone: '✨', nome: s.pericias ? (s.atributos.length ? `${tituloAtr} e ${tituloPer[0].toLowerCase()}${tituloPer.slice(1)}` : tituloPer) : tituloAtr, sub: 'Testes e rolagens', ajuda: graus ? `Escolha o dado de cada atributo${s.pericias ? ' e de cada ' + (s.pericias.titulo?.trim() || 'perícia').toLowerCase().replace(/s$/, '') : ''}. Em “Teste”, os dois dados rolam juntos e somam.` : `Digite os valores${comMod ? ', os modificadores' : ''}${s.pericias ? ' e o total de cada perícia' : ''}. Toque no botão ao lado para rolar com o número digitado.`, ok: s.atributos.length > 0 || !!s.pericias },
     { id: 'marcas', icone: '🐾', nome: 'Marcas', sub: 'Níveis, habilidades e custos', ajuda: 'Cada marca tem o próprio nível. As habilidades até esse nível ficam liberadas: role o dado e toque em Usar para marcar o uso e tirar o custo. Em Editar, escreva o que cada nível dá.', ok: temExtra(s, 'marcas') },
-    { id: 'formas', icone: '🐺', nome: 'Transformações', sub: 'Formas com vida e golpes próprios', ajuda: 'Cada forma tem vida, essência, atributos e golpes próprios. Transformar não muda a ficha normal: ela fica guardada para quando voltar.', ok: temExtra(s, 'formas') },
+    { id: 'formas', icone: '🐺', nome: 'Transformações', sub: 'Formas com vida e golpes próprios', ajuda: 'Cada forma tem vida, essência, atributos e golpes próprios. Transformar não muda a ficha normal: ela fica guardada para quando voltar.', ok: temFormas(s) },
     { id: 'invocacoes', icone: '🐻', nome: 'Invocações', sub: 'Criaturas, vida e ataques', ajuda: 'Criaturas que o personagem chama. Invocar tira o custo e começa com a vida cheia; a duração desce em Passar 1 turno.', ok: temExtra(s, 'invocacoes') },
     { id: 'efeitos', icone: '⏳', nome: 'Efeitos', sub: 'Condições e turnos', ajuda: 'O que está valendo agora e por quantos turnos. Nada é aplicado sozinho: é só para não esquecer.', ok: temExtra(s, 'efeitos') },
     { id: 'habilidades', icone: '🌌', nome: 'Poderes e habilidades', sub: 'Magias, técnicas, usos e custos', ajuda: 'Consulte e gerencie as habilidades do personagem. Registre informações complementares nas anotações.', ok: true },

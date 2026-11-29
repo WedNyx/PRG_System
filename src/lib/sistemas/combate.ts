@@ -9,6 +9,7 @@ import { montarRolagem, rolarExpressao } from '../dice'
 import type { DadosFicha, Sistema } from './tipos'
 import { danoAssim } from './assimilacao'
 import { expressaoGraus, grauValido } from './graus'
+import { formaAtiva, imagemDaForma, type NivelForma } from './extrasFicha'
 
 export const METROS_POR_CELULA = 1.5
 export const ALCANCE_CORPO = 1.5
@@ -29,6 +30,8 @@ export type ResumoCombate = {
   /** Sistemas de parada: quantos dados a iniciativa rola. */
   iniciativaDados?: number
   recursos: { id: string; nome: string; atual: number; max: number | null }[]
+  /** Transformação ativa (v0.38.0): o token na mesa troca de imagem e mostra a forma; os golpes dela entram nos ataques. */
+  forma?: { id: string; nome: string; nivel?: NivelForma; imagem: string | null }
 }
 
 const ATAQUE = /luta|briga|corpo|combate|ataque|armas|pontaria|tiro|arco|arremess|atletismo|esgrima|lamina|fuzil/i
@@ -58,6 +61,10 @@ export function resumoCombate(s: Sistema, bruto: unknown): ResumoCombate {
     ...lerPoderes(d.poderes).filter(p => p.expressao).map(p => ({ tipo: 'poder' as const, id: p.id, nome: p.nome, dano: p.expressao!, alcance: p.alcance ?? ALCANCE_CORPO,
       ...(p.recurso ? { recurso: p.recurso, custo: p.custo ?? 0 } : {}) })),
   ]
+  // Transformado: os golpes da forma com dado viram ataques (o custo e os usos continuam na ficha, em “Usar”).
+  const fa = formaAtiva(d, s)
+  if (fa) for (const g of fa.golpes) if (g.expressao) ataques.push({ tipo: 'poder', id: 'forma_' + g.id, nome: `${g.nome} (${fa.nome})`, dano: g.expressao.replace(/\s+/g, '').toLowerCase(), alcance: ALCANCE_CORPO })
+  const forma = fa ? { forma: { id: fa.id, nome: fa.nome, ...(fa.nivel ? { nivel: fa.nivel } : {}), imagem: imagemDaForma(d, fa) } } : {}
 
   if (assimilacao) {
     const v = (id: string) => Number(c.vars[id]) || 0
@@ -70,7 +77,7 @@ export function resumoCombate(s: Sistema, bruto: unknown): ResumoCombate {
     const forca = (t: Teste) => (t.assim?.d6 ?? 0) + (t.assim?.d10 ?? 0) * 1.6
     const luta = testes.filter(t => /:(armas|atletismo)$/.test(t.id)).sort((a, b) => forca(b) - forca(a))[0]
     const melhor = luta ?? testes.filter(t => t.id.startsWith('atributo:')).sort((a, b) => forca(b) - forca(a))[0]
-    return { vida, defesa: null, ataques, testes, testePadrao: melhor?.id ?? null, recursos, iniciativa: 0, iniciativaDados: Math.max(1, v('REA')) }
+    return { vida, defesa: null, ataques, testes, testePadrao: melhor?.id ?? null, recursos, iniciativa: 0, iniciativaDados: Math.max(1, v('REA')), ...forma }
   }
   // Graus de dado (v0.35.6): atributo + perícia (cada um com o seu dado), como no teste da ficha.
   if (s.rolagem === 'graus' && s.graus) {
@@ -84,7 +91,7 @@ export function resumoCombate(s: Sistema, bruto: unknown): ResumoCombate {
     const forca = (t: Teste) => (t.graus?.atr ?? 0) + (t.graus?.per ?? 0)
     const luta = testes.filter(t => ATAQUE.test(t.nome)).sort((a, b) => forca(b) - forca(a))[0]
     const melhor = luta ?? testes.filter(t => t.id.startsWith('atributo:')).sort((a, b) => forca(b) - forca(a))[0]
-    return { vida, defesa, ataques, testes, testePadrao: melhor?.id ?? null, recursos, iniciativa: 0 }
+    return { vida, defesa, ataques, testes, testePadrao: melhor?.id ?? null, recursos, iniciativa: 0, ...forma }
   }
   const parada = s.rolagem === 'parada'
   const testes: Teste[] = [
@@ -107,7 +114,7 @@ export function resumoCombate(s: Sistema, bruto: unknown): ResumoCombate {
   else if (perIni) { iniciativa = Number(c.pericias[perIni.id] ?? 0) || 0; if (parada) iniciativaDados = dadosDaPericia(s, c.vars, perIni.atributo) }
   else if (campoIni) iniciativa = Number(d.campos[campoIni.id]) || 0
   else if (atrIni) iniciativa = testes.find(t => t.id === 'atributo:' + atrIni.id)?.valor ?? 0
-  return { vida, defesa, ataques, testes, testePadrao: melhor?.id ?? null, recursos, iniciativa, ...(iniciativaDados !== undefined ? { iniciativaDados } : {}) }
+  return { vida, defesa, ataques, testes, testePadrao: melhor?.id ?? null, recursos, iniciativa, ...(iniciativaDados !== undefined ? { iniciativaDados } : {}), ...forma }
 }
 
 const NIVEIS_SAUDE = ['saude6', 'saude5', 'saude4', 'saude3', 'saude2', 'saude1']

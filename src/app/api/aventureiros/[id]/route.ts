@@ -8,10 +8,10 @@ import { validarUsuario } from '@/lib/usuario'
 import { MINUTOS_COROA, molduraPorId, podeUsarMoldura } from '@/lib/molduras'
 import { conquistasDe } from '@/lib/nuvem/conquistas'
 import { apagarCookie } from '@/lib/nuvem/senha'
+import { apagarFoto, fotoAceita, fotoDoPerfil, guardarFoto } from '@/lib/nuvem/fotoPerfil'
 
 export const dynamic = 'force-dynamic'
 type Ctx = { params: Promise<{ id: string }> }
-const AVATAR = /^data:image\/jpeg;base64,[a-zA-Z0-9+/=]+$/
 
 /** O próprio aventureiro muda o nome, a foto, o grupo e/ou a aparência. */
 export const PATCH = rota<Ctx>(async (req, { params }) => {
@@ -34,9 +34,13 @@ export const PATCH = rota<Ctx>(async (req, { params }) => {
     if (dono.length) throw new ErroApi(409, `O @${v.usuario} já é de outra pessoa.`)
     mud.usuario = v.usuario
   }
-  if (b.avatar !== undefined) {
-    if (b.avatar !== null && (typeof b.avatar !== 'string' || b.avatar.length > 120_000 || !AVATAR.test(b.avatar))) throw new ErroApi(400, 'Foto inválida ou muito grande.')
-    mud.avatar = b.avatar
+  // v0.37.9: foto nova vai para o Storage; a foto atual (endereço) voltando do editar perfil não muda nada.
+  let fotoAntiga: string | null = null
+  if (b.avatar !== undefined && !fotoDoPerfil(b.avatar, id)) {
+    if (!fotoAceita(b.avatar, id)) throw new ErroApi(400, 'Foto inválida ou muito grande.')
+    const [atual] = await rest<{ avatar: string | null }[]>(`prg_public_adventurers?select=avatar&id=eq.${q(id)}&limit=1`).catch(() => [])
+    fotoAntiga = atual?.avatar ?? null
+    mud.avatar = typeof b.avatar === 'string' ? await guardarFoto(id, b.avatar) ?? b.avatar : null
   }
   if (b.grupo !== undefined) {
     if (!ehGrupo(b.grupo)) throw new ErroApi(400, 'Escolha um grupo: Lunethernnyis ou De Fora.')
@@ -59,6 +63,7 @@ export const PATCH = rota<Ctx>(async (req, { params }) => {
   try { r = await rest(`prg_public_adventurers?id=eq.${q(id)}&select=id,apelido,avatar${mud.grupo ? ',grupo' : ''}${'visual' in mud ? ',visual' : ''}${mud.usuario ? ',usuario' : ''}`, { method: 'PATCH', prefer: 'return=representation', body: JSON.stringify(mud) }) }
   catch (e) { if (e instanceof ErroApi && e.status === 409) throw new ErroApi(409, mud.usuario && !mud.apelido ? 'Esse @ acabou de ser escolhido por outra pessoa.' : 'Esse apelido já está em uso.'); throw e }
   if (!r.length) throw new ErroApi(404, 'Aventureiro não encontrado.')
+  if (fotoAntiga && fotoAntiga !== mud.avatar) await apagarFoto(id, fotoAntiga)
   return ok({ perfil: r[0] })
 })
 
@@ -101,10 +106,11 @@ export const DELETE = rota<Ctx>(async (req, { params }) => {
     }
   }
   if (levarCampanhas) for (const c of mestre) await rest(`prg_campanhas?id=eq.${q(c.id)}`, { method: 'DELETE' })
-  let r: { id: string }[]
-  try { r = await rest(`prg_public_adventurers?id=eq.${q(id)}&select=id`, { method: 'DELETE', prefer: 'return=representation' }) }
+  let r: { id: string; avatar?: string | null }[]
+  try { r = await rest(`prg_public_adventurers?id=eq.${q(id)}&select=id,avatar`, { method: 'DELETE', prefer: 'return=representation' }) }
   catch (e) { if (e instanceof ErroApi && e.status === 409) throw new ErroApi(409, 'Esse perfil ainda está ligado a dados antigos que impedem a exclusão.'); throw e }
   if (!r.length) throw new ErroApi(404, 'Aventureiro não encontrado.')
+  await apagarFoto(id, r[0].avatar)
   const res = ok({ ok: true, mantidos })
   if (proprio) apagarCookie(res, req, id)
   return res

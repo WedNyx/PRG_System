@@ -6,7 +6,7 @@ async function call(quem, metodo, caminho, body, base='/api/'){ const h={'conten
 function check(n,c,e){ console.log((c?'✔':'✘')+' '+n+(c?'':'  '+JSON.stringify(e).slice(0,300))); if(!c) falhas++ }
 const FOTO='data:image/jpeg;base64,'+Buffer.from('foto-de-teste').toString('base64')
 
-let r=await call(J,'PATCH','aventureiros/'+J,{apelido:'Sol Radiante',avatar:FOTO}); check('jogador muda o próprio nome e foto', r.s===200 && r.d.perfil.apelido==='Sol Radiante' && r.d.perfil.avatar===FOTO, r)
+let r=await call(J,'PATCH','aventureiros/'+J,{apelido:'Sol Radiante',avatar:FOTO}); check('jogador muda o próprio nome e foto', r.s===200 && r.d.perfil.apelido==='Sol Radiante' && /\/prg-mesa\/perfis\//.test(r.d.perfil.avatar), r) // v0.37.9: a foto vai para o Storage
 r=await call(null,'GET','aventureiros'); check('todos veem o novo nome', r.d.perfis.some(p=>p.id===J && p.apelido==='Sol Radiante'), r.d)
 r=await call(J,'PATCH','aventureiros/'+M,{apelido:'Hackeado'}); check('não dá para editar o perfil de outra pessoa', r.s===403, r)
 r=await call(J,'PATCH','aventureiros/'+J,{apelido:'Mestra Lua'}); check('nome repetido é recusado', r.s===409, r)

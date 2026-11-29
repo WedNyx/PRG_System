@@ -27,6 +27,14 @@ export function versaoValida(versao: string): boolean {
 
 export const VERSOES: Versao[] = [
   {
+    versao: '0.37.9', data: '2026-11-30',
+    titulo: 'Fotos de perfil mais leves',
+    itens: [
+      'As fotos de perfil agora ficam guardadas como imagens, fora do perfil. A lista de perfis do portal e a mesa carregam mais rápido, porque não levam mais todas as fotos juntas a cada atualização.',
+      'As fotos antigas passam para o novo lugar sozinhas na primeira vez que alguém abre o portal. Nada muda para quem usa: trocar e tirar a foto continuam iguais.',
+    ],
+  },
+  {
     versao: '0.37.8', data: '2026-11-29',
     titulo: 'Transformações valendo no combate',
     itens: [

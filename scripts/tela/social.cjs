@@ -49,10 +49,7 @@ const semRolagem = p => p.evaluate(() => document.documentElement.scrollWidth - 
   const caixa = await canto.boundingBox(), barra = await p.locator('nav[aria-label="Atalhos da Central"]').boundingBox()
   ok(caixa && barra && caixa.y + caixa.height <= barra.y, 'o canto fica acima da barra de atalhos no celular')
   await p.screenshot({ path: O + '/social-6-canto-celular.png' })
-  await p.locator('[data-homenagem-leste]').click(); await p.waitForTimeout(400)
-  ok(await p.getByRole('link', { name: /Ver o código no GitHub/ }).getAttribute('href') === 'https://github.com/WedNyx/PRG_System', 'a homenagem leva ao GitHub')
-  await p.screenshot({ path: O + '/social-7-homenagem.png' })
-  await p.keyboard.press('Escape'); await p.getByRole('button', { name: 'Fechar' }).click().catch(() => {}); await p.waitForTimeout(300)
+  ok(await p.locator('[data-homenagem-leste]').count() === 0, 'v0.37.7: a homenagem não aparece para quem não é o Leste')
   await p.locator('[data-abrir-feedback]').click(); await p.waitForTimeout(400)
   await p.getByRole('radio', { name: /Problema/ }).click(); await p.locator('[data-form-feedback] textarea').fill('O botão de dados some quando giro o celular.')
   await p.screenshot({ path: O + '/social-8-feedback.png' })
@@ -71,10 +68,25 @@ const semRolagem = p => p.evaluate(() => document.documentElement.scrollWidth - 
   ok(await semRolagem(p), 'sem rolagem para o lado (computador)')
   await p.context().close()
 
-  // Portal: só a homenagem (sem perfil, sem balão)
+  // Portal: sem perfil escolhido, nem homenagem nem balão (v0.37.7)
   p = await abrir(J, devices['Pixel 7'], '/portal')
-  ok(await p.locator('[data-homenagem-leste]').isVisible() && await p.locator('[data-abrir-feedback]').count() === 0, 'no portal aparece só a homenagem')
+  ok(await p.locator('[data-homenagem-leste]').count() === 0 && await p.locator('[data-abrir-feedback]').count() === 0, 'no portal não aparece nada no canto')
   await p.context().close()
+
+  // v0.37.7: só o perfil do Leste (Nix vira @lestedraco só neste teste) vê a homenagem.
+  const NIX = '33333333-3333-4333-8333-333333333333', REST = process.env.PRG_REST || 'http://localhost:3001/rest/v1'
+  const arroba = u => fetch(REST + `/prg_public_adventurers?id=eq.${NIX}`, { method: 'PATCH', headers: { 'content-type': 'application/json', apikey: process.env.KEY, Authorization: 'Bearer ' + process.env.KEY }, body: JSON.stringify({ usuario: u }) })
+  await arroba('lestedraco')
+  try {
+    const c = await b.newContext(devices['Pixel 7']); await c.addInitScript(i => { try { localStorage.setItem('prg-aventureiro-selecionado-v1', i) } catch {} }, NIX)
+    p = await c.newPage(); p.on('pageerror', e => erros.push(e.message))
+    await p.goto(B + '/central', { waitUntil: 'domcontentloaded' }); await p.waitForTimeout(3000)
+    ok(await p.locator('[data-homenagem-leste]').isVisible(), 'o Leste vê o botão da homenagem')
+    await p.locator('[data-homenagem-leste]').click(); await p.waitForTimeout(500)
+    ok(await p.getByRole('link', { name: /Ver o código no GitHub/ }).getAttribute('href') === 'https://github.com/WedNyx/PRG_System', 'a homenagem abre e leva ao GitHub')
+    await p.screenshot({ path: O + '/social-7-homenagem.png' })
+    await c.close()
+  } finally { await arroba('nix') }
 
   ok(!erros.length, 'sem erros ' + erros.join(' | '))
   await b.close()

@@ -27,6 +27,14 @@ export function versaoValida(versao: string): boolean {
 
 export const VERSOES: Versao[] = [
   {
+    versao: '0.37.7', data: '2026-11-29',
+    titulo: 'Homenagem a Leste só para ele',
+    itens: [
+      'O botão “Homenagem a Leste” agora só aparece no perfil do Leste.',
+      'O texto da homenagem passou a ficar no servidor e só é enviado para o perfil dele.',
+    ],
+  },
+  {
     versao: '0.37.6', data: '2026-11-28',
     titulo: 'Transformações nas opções da ficha (Akuma no Mi, raças…)',
     itens: [

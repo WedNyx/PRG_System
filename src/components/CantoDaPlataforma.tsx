@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ExternalLink, Heart, Loader2, MessageCircleHeart, Send, X } from 'lucide-react'
 import NaTela from './NaTela'
 import { api, ErroNuvem } from '@/lib/nuvem/cliente'
@@ -10,18 +10,25 @@ export const REPOSITORIO = 'https://github.com/WedNyx/PRG_System'
 
 /**
  * Canto inferior direito (v0.37.0): a aba “Homenagem a Leste” e o balão de feedback.
+ * v0.37.7: a homenagem só aparece no perfil do Leste (o texto vem do servidor, só para ele).
  * O feedback vai para o Discord do Wed (nunca por e-mail) e só aparece com um perfil escolhido.
  * `acimaDaBarra`: na Central do celular há a barra de atalhos embaixo, então o canto sobe um pouco.
  */
 export default function CantoDaPlataforma({ aventureiroId, acimaDaBarra }: { aventureiroId?: string; acimaDaBarra?: boolean }) {
   const [aberto, setAberto] = useState<'homenagem' | 'feedback' | null>(null)
+  const [texto, setTexto] = useState<string[] | null>(null)
+  useEffect(() => {
+    let vivo = true
+    if (aventureiroId) api<{ leste?: boolean; texto?: string[] }>('homenagem', { aventureiro: aventureiroId }).then(r => { if (vivo) setTexto(r.leste && Array.isArray(r.texto) ? r.texto : null) }).catch(() => {})
+    return () => { vivo = false; setTexto(null) }
+  }, [aventureiroId])
   // v0.37.3: desenhado direto no <body> (NaTela). Dentro da página, a animação de entrada e os efeitos de vidro
   // faziam o “fixo no canto” virar “rola junto com a página”.
   return <>
     <NaTela><div data-canto-plataforma className={'fixed right-3 z-30 flex items-center gap-2 ' + (acimaDaBarra ? 'bottom-[calc(4.5rem+env(safe-area-inset-bottom))] lg:bottom-4' : 'bottom-4')}>
-      <button type="button" onClick={() => setAberto('homenagem')} data-homenagem-leste
+      {texto && <button type="button" onClick={() => setAberto('homenagem')} data-homenagem-leste
         className="inline-flex items-center gap-1.5 rounded-full border border-(--a-8b68c4)/70 bg-(--s-171325)/90 px-3 py-1.5 text-[11px] font-semibold text-(--a-d3adf0) shadow-lg backdrop-blur hover:bg-(--s-2b2140)">
-        <Heart size={12} aria-hidden /> Homenagem a Leste</button>
+        <Heart size={12} aria-hidden /> Homenagem a Leste</button>}
       {aventureiroId && <button type="button" onClick={() => setAberto('feedback')} aria-label="Mandar feedback" title="Mandar feedback" data-abrir-feedback
         className="flex h-10 w-10 items-center justify-center rounded-full border border-(--a-8b68c4) bg-(--a-7654bb) text-white shadow-lg hover:bg-(--a-8a67ce)">
         <MessageCircleHeart size={19} aria-hidden /></button>}
@@ -33,16 +40,15 @@ export default function CantoDaPlataforma({ aventureiroId, acimaDaBarra }: { ave
           <h2 id="canto-titulo" className="text-lg font-bold">{aberto === 'homenagem' ? '🐉 Homenagem a Leste' : 'Mandar feedback'}</h2>
           <button type="button" onClick={() => setAberto(null)} aria-label="Fechar" className="rounded-lg p-1 hover:bg-white/10"><X size={20} /></button>
         </div>
-        {aberto === 'homenagem' ? <Homenagem /> : <FormFeedback aventureiroId={aventureiroId!} fechar={() => setAberto(null)} />}
+        {aberto === 'homenagem' ? <Homenagem texto={texto ?? []} /> : <FormFeedback aventureiroId={aventureiroId!} fechar={() => setAberto(null)} />}
       </div>
     </div></NaTela>}
   </>
 }
 
-function Homenagem() {
+function Homenagem({ texto }: { texto: string[] }) {
   return <div className="mt-3 space-y-3 text-sm leading-relaxed text-(--a-d6c8e8)" data-texto-homenagem>
-    <p>O Leste testou a plataforma, achou problemas e trouxe ideias: chamar jogadores pelo @, desvincular o próprio personagem da campanha e este balão de feedback vieram dele.</p>
-    <p>Ele também se ofereceu para ajudar no código. Por isso o código-fonte da plataforma fica no GitHub, sempre atualizado, para ele olhar e abrir no VS Code quando quiser.</p>
+    {texto.map((t, i) => <p key={i}>{t}</p>)}
     <p className="font-semibold text-(--a-e4d3ff)">Valeu, Leste! 💜 <span className="font-normal text-(--a-a99bbb)">— Wed</span></p>
     <a href={REPOSITORIO} target="_blank" rel="noopener noreferrer"
       className="mt-1 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-(--a-7654bb) px-4 py-3 font-semibold text-white hover:bg-(--a-8a67ce)">

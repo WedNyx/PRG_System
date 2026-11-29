@@ -27,6 +27,14 @@ export function versaoValida(versao: string): boolean {
 
 export const VERSOES: Versao[] = [
   {
+    versao: '0.37.8', data: '2026-11-29',
+    titulo: 'Transformações valendo no combate',
+    itens: [
+      'Transformado, os testes e ataques usam os atributos da forma, tanto na mesa quanto nas rolagens da ficha. Na parada de dados, a Força da forma decide quantos dados rolam; nos sistemas com modificador, o bônus sobe pela fórmula do sistema. A rolagem mostra o nome da forma.',
+      'Se a forma tem vida própria, o token mostra a vida da forma e o dano e a cura saem dela. A vida normal do personagem fica guardada. Ao voltar ao normal, o token volta para a vida de antes.',
+    ],
+  },
+  {
     versao: '0.37.7', data: '2026-11-29',
     titulo: 'Homenagem a Leste só para ele',
     itens: [

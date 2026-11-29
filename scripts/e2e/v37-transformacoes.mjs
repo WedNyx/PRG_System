@@ -9,7 +9,7 @@ const def={ nome:'Two Piece de Teste', resumo:'Teste', dados:'d20', rolagem:'d20
   campos:[{ id:'fruta', nome:'Akuma no Mi', tipo:'escolha', opcoes:[{ nome:'Nenhuma' },
     { nome:'Fruta do Dragão', origem:'inventada', formas:[
       { nome:'Dragão híbrido', nivel:'hibrida', texto:'Escamas e garras.', bonus:{ FOR:2 }, golpes:[{ nome:'Garra', expressao:'2d6+2' }] },
-      { nome:'Dragão completo', nivel:'completa', imagem:IMG, custo:0, golpes:[{ nome:'Sopro', expressao:'4d8' }] } ] }] },
+      { nome:'Dragão completo', nivel:'completa', imagem:IMG, custo:0, vidaMax:40, golpes:[{ nome:'Sopro', expressao:'4d8' }] } ] }] },
     { id:'raca', nome:'Raça', tipo:'escolha', opcoes:[{ nome:'Humano', origem:'canonica' }] }],
   atributos:[{ id:'FOR', nome:'Força', min:0, max:10, padrao:2 }], derivados:[], recursos:[{ id:'vida', nome:'Vida', maxFixo:30 }], listas:[] }
 
@@ -45,6 +45,13 @@ await call(M,'POST','mesa/'+cid,{acao:'token_mover',tokenId:alvo,x:1,y:0}); awai
 r=await call(J,'POST','mesa/'+cid,{acao:'ataque',atacante:tid,alvo,fonte:{tipo:'poder',id:'forma_'+completa.golpes[0].id},teste:null,bonus:0})
 check('o golpe da forma serve como ataque na mesa', r.s===200 || r.s===201, r)
 
+// v0.37.8: com vida própria, o token mostra a vida da forma e o dano sai dela (não da vida normal)
+r=await call(J,'GET','mesa/'+cid); t=r.d.tokens.find(x=>x.id===tid)
+check('v0.37.8: o token mostra a vida da forma', t?.hp_max===40 && t?.hp_atual===40, t)
+const vidaNormal=(await call(J,'GET','fichas/'+fid)).d.ficha.dados.recursos?.vida?.atual
+r=await call(J,'POST','mesa/'+cid,{acao:'token_editar',tokenId:tid,hp_atual:28}); check('dano de 12 no token', r.s===200, r)
+r=await call(J,'GET','fichas/'+fid); check('v0.37.8: o dano saiu da vida da forma; a vida normal ficou igual', r.d.ficha.dados.marcas?.['fv_'+completa.id]===28 && r.d.ficha.dados.recursos?.vida?.atual===vidaNormal, { marcas:r.d.ficha.dados.marcas, vida:r.d.ficha.dados.recursos?.vida, vidaNormal })
+r=await call(J,'GET','mesa/'+cid); check('o token mostra 28/40', r.d.tokens.find(x=>x.id===tid)?.hp_atual===28, r.d.tokens)
 r=await salvar(d=>({marcas:{...(d.marcas??{}),forma_ativa:null}}))
 r=await call(J,'GET','mesa/'+cid); t=r.d.tokens.find(x=>x.id===tid)
 check('voltou ao normal: o token volta à imagem de antes', !t?.forma && t?.imagem_url!==IMG_J, t)

@@ -11,7 +11,7 @@ import type { DadosFicha, FichaManual as Manual, Sistema } from '@/lib/sistemas/
 import { montarRolagem, rolarExpressao } from '@/lib/dice'
 import AcoesRapidas from './AcoesRapidas'
 import { ResumoExtras, SecaoEfeitos, SecaoFormas, SecaoInvocacoes, SecaoMarcas } from './ExtrasFicha'
-import { temExtra, temFormas } from '@/lib/sistemas/extrasFicha'
+import { ajusteDaForma, temExtra, temFormas } from '@/lib/sistemas/extrasFicha'
 import { FICHA_OFICIAL } from '@/lib/sistemas/fichaOficial'
 import PainelDoSistema, { FaixaDoSistema, RECURSOS_NO_PAINEL } from './PaineisSistema'
 import AtributosLua from './AtributosLua'
@@ -144,7 +144,12 @@ export default function FichaManual({ sistema: s, dados: d, onChange, somenteLei
   const comMod = !!s.formulaModificador
   // Lua minguante (v0.35.8): só até 9 atributos cabem no desenho; além disso, cai no grid padrão.
   const lua = s.visualAtributos === 'lua' && s.atributos.length <= 9
-  const dadosDe = (atributo?: string) => Math.max(0, ...(atributo ? atributo.split('/') : []).map(a => Number(d.atributos[a]) || 0))
+  // v0.37.8: transformado, os testes usam os atributos da forma (o nome da forma aparece no rótulo da rolagem).
+  const aj = ajusteDaForma(s, d)
+  const atrV = (id: string, base: number) => aj.mudou(id) ? aj.valor(id) : base
+  const modV = (id: string) => (m.mods[id] ?? 0) + aj.deltaMod(id)
+  const nomeF = (nome: string, ids?: string) => aj.forma && (ids ?? '').split('/').some(x => aj.mudou(x)) ? `${nome} · ${aj.forma.nome}` : nome
+  const dadosDe = (atributo?: string) => Math.max(0, ...(atributo ? atributo.split('/') : []).map(a => atrV(a, Number(d.atributos[a]) || 0)))
   const set = <K extends keyof DadosFicha>(k: K, v: DadosFicha[K]) => onChange({ ...d, [k]: v })
   const setManual = (k: keyof Manual, id: string, v: number | null) => onChange({ ...d, manual: { ...m, [k]: { ...m[k], [id]: k === 'mods' ? v ?? 0 : v } } })
 
@@ -416,7 +421,7 @@ export default function FichaManual({ sistema: s, dados: d, onChange, somenteLei
             {lua ? <>
               <AtributosLua atributos={s.atributos} valores={d.atributos} somenteLeitura={somenteLeitura}
                 mudar={(id, v) => set('atributos', { ...d.atributos, [id]: v })}
-                rolar={d20 || parada || regra ? (a, v) => void (parada ? rolar(a.nome, 0, v) : rolar(a.nome, comMod ? m.mods[a.id] ?? 0 : v)) : undefined}
+                rolar={d20 || parada || regra ? (a, v) => void (parada ? rolar(nomeF(a.nome, a.id), 0, atrV(a.id, v)) : rolar(nomeF(a.nome, a.id), comMod ? modV(a.id) : atrV(a.id, v))) : undefined}
                 {...(comMod ? { mods: m.mods, mudarMod: (id: string, v: number) => setManual('mods', id, v) } : {})} />
               {s.atributos.some(a => a.dica) && <details className="mt-4 rounded-xl bg-(--s-171325) px-3 py-2 text-sm"><summary className="cursor-pointer font-semibold">O que cada atributo faz</summary>
                 <ul className="mt-2 space-y-1.5 text-xs text-(--a-d6c9e4)">{s.atributos.filter(a => a.dica).map(a => <li key={a.id}><strong className="text-(--ficha-acento)">{a.nome} ({a.id}):</strong> {a.dica}</li>)}</ul></details>}
@@ -426,11 +431,11 @@ export default function FichaManual({ sistema: s, dados: d, onChange, somenteLei
                 onChange={(id, valor) => set('atributos', { ...d.atributos, [id]: valor })} />
               : visual.atributos === 'com-mod' ? <div className={s.id === 'dnd5e-srd' ? 'dnd-brasoes' : 'grid grid-cols-3 gap-x-2 gap-y-5 pb-3 sm:grid-cols-6 sm:gap-3'}>
                 {s.atributos.map(a => <AtributoComposto key={a.id} id={a.id} nome={a.nome} valor={Number(d.atributos[a.id] ?? a.padrao)} mod={m.mods[a.id] ?? 0} somenteLeitura={somenteLeitura}
-                  mudarValor={v => set('atributos', { ...d.atributos, [a.id]: v })} mudarMod={v => setManual('mods', a.id, v)} rolar={d20 ? () => void rolar(a.nome, m.mods[a.id] ?? 0) : undefined} />)}
+                  mudarValor={v => set('atributos', { ...d.atributos, [a.id]: v })} mudarMod={v => setManual('mods', a.id, v)} rolar={d20 ? () => void rolar(nomeF(a.nome, a.id), modV(a.id)) : undefined} />)}
               </div>
               : visual.atributos === 'modificador' ? <div className={'grid gap-2 sm:gap-3 ' + (s.atributos.length === 4 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3 sm:grid-cols-6')}>
                 {s.atributos.map(a => <AtributoModificador key={a.id} id={a.id} nome={a.nome} valor={Number(d.atributos[a.id] ?? a.padrao)} somenteLeitura={somenteLeitura} sombrio={tema.sombrio}
-                  mudar={v => set('atributos', { ...d.atributos, [a.id]: v })} rolar={d20 ? () => void rolar(a.nome, Number(d.atributos[a.id] ?? a.padrao)) : undefined} />)}
+                  mudar={v => set('atributos', { ...d.atributos, [a.id]: v })} rolar={d20 ? () => void rolar(nomeF(a.nome, a.id), atrV(a.id, Number(d.atributos[a.id] ?? a.padrao))) : undefined} />)}
               </div>
               : <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 sm:gap-3 lg:grid-cols-6">
                 {s.atributos.map(a => <div key={a.id} className="ficha-atributo-percentual rounded-xl border border-(--ficha-borda) bg-(--s-171325) p-2 text-center sm:p-3">
@@ -451,8 +456,8 @@ export default function FichaManual({ sistema: s, dados: d, onChange, somenteLei
           {(d20 || parada || regra) && s.atributos.length > 0 && !lua && (visual.atributos === 'padrao' || visual.atributos === 'hexagonos' || !d20) && <section className={card + (s.id === 'ordem-paranormal' ? ' ordem-testes' : '')} data-bloco="teste">
             <h2 className="mb-2 flex items-center gap-2 font-bold text-(--ficha-acento) [font-family:var(--ficha-fonte)]"><Dice5 size={18} /> {tit('atributos.teste', 'Teste de atributo')}</h2>
             {parada && <p className="mb-2 text-xs text-(--a-a998bd)">Rola um d{parada} para cada ponto do atributo e fica com o maior. Com 0, rola dois e fica com o menor.</p>}
-            <div className={s.id === 'ordem-paranormal' ? 'ordem-testes-grid' : 'flex flex-wrap gap-2'}>{s.atributos.map(a => { const v = Number(d.atributos[a.id]) || 0, b = comMod ? m.mods[a.id] ?? 0 : v
-              return <button key={a.id} type="button" onClick={() => parada ? rolar(a.nome, 0, v) : rolar(a.nome, b)}
+            <div className={s.id === 'ordem-paranormal' ? 'ordem-testes-grid' : 'flex flex-wrap gap-2'}>{s.atributos.map(a => { const v = atrV(a.id, Number(d.atributos[a.id]) || 0), b = comMod ? modV(a.id) : v
+              return <button key={a.id} type="button" onClick={() => parada ? rolar(nomeF(a.nome, a.id), 0, v) : rolar(nomeF(a.nome, a.id), b)}
                 className="rounded-lg border border-(--a-5e4b78) px-3 py-2 text-sm hover:bg-(--s-34294f)">{s.id === 'ordem-paranormal' ? <><SimboloElementoOrdem atributo={a.id} tamanho={52}/><strong>{a.id}</strong><span>{Math.max(0,v)||2}d{parada}{v===0 ? ' · menor' : ''}</span></> : <>{a.id} {parada ? `(${Math.max(0, v) || 2}d${parada})` : sinal(b)}</>}</button> })}</div>
           </section>}
           {parada && !!s.resistencias?.length && visual.pericias !== 'acoes' && <section className={card} data-bloco="resistencia">
@@ -492,7 +497,7 @@ export default function FichaManual({ sistema: s, dados: d, onChange, somenteLei
                     <input type="number" aria-label={(valor ? 'Valor de ' : 'Total de ') + p.nome} value={valor ? d.pericias[p.id] ?? 0 : m.pericias[p.id] ?? ''} placeholder="0" disabled={somenteLeitura}
                       onChange={e => valor ? set('pericias', { ...d.pericias, [p.id]: numero(e.target.value) ?? 0 }) : setManual('pericias', p.id, numero(e.target.value))}
                       className={input + ' !w-16 shrink-0 text-center' + (dossie ? ' !border-[#8a7a55] !bg-[#f6efdc] !font-bold !text-[#2a1f14]' : s.id === 'dnd5e-srd' ? ' dnd-bonus' : '')} />
-                    {s.rolagem !== 'assimilacao' && podeRolar && <button type="button" onClick={() => p.atributo || !parada ? rolar(p.nome, tot, dadosDe(p.atributo)) : rolar(p.nome, 0, tot)} aria-label={'Rolar ' + p.nome}
+                    {s.rolagem !== 'assimilacao' && podeRolar && <button type="button" onClick={() => p.atributo || !parada ? rolar(nomeF(p.nome, p.atributo), tot + (parada ? 0 : aj.deltaMod(p.atributo)), dadosDe(p.atributo)) : rolar(p.nome, 0, tot)} aria-label={'Rolar ' + p.nome}
                       className={'shrink-0 rounded-lg px-2 py-1.5 ' + (dossie ? 'bg-[#5f4f35] text-[#f6efdc] hover:bg-[#7a6646]' : 'bg-(--s-34294f) hover:bg-(--s-4b3a6e)')}><Dice5 size={16} aria-hidden="true" /></button>}
                     {minhaPericia.has(p.id) && !somenteLeitura && <button type="button" onClick={() => tirarPericia(p.id)} aria-label={'Tirar ' + p.nome} className="shrink-0 rounded-lg p-1.5 text-red-200 hover:bg-(--s-34294f)"><Trash2 size={14} /></button>}
                   </div> })}

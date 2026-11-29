@@ -57,6 +57,14 @@ const enviar = async (nome, arq) => { await fetch(ST + 'prg-mesa/teste/' + nome,
       await p.locator('section[aria-label="Transformação: Dragão completo"]').getByRole('button', { name: /Transformar/ }).click(); await p.waitForTimeout(1500)
       ok(await p.locator('[data-forma-atual]').getByText('Dragão completo').count() === 1, 'celular: transformou (e pagou 3 de essência)')
     }
+    if (nome === 'celular') {
+      // v0.37.8: transformado, o teste de Força usa a da forma (3 + 4 = 7) e a rolagem mostra o nome da forma
+      await secao(/Atributos/)
+      await p.locator('[data-bloco="teste"] button').filter({ hasText: /^FOR/ }).first().click(); await p.waitForTimeout(2500)
+      ok(await p.getByText(/Força · Dragão completo/).count() > 0 && await p.locator('[data-bloco="teste"] button').filter({ hasText: /^FOR \+7/ }).count() === 1, 'celular: o teste de Força usa a Força da forma (+7)')
+      await p.screenshot({ path: `${O}/tf-6-teste-forma.png` })
+      await p.keyboard.press('Escape'); await p.waitForTimeout(500)
+    }
     await secao(/Principal/)
     ok(await p.locator('[data-camada-forma]').count() === 1, `${nome}: a forma aparece por cima da ficha no Principal`)
     await p.locator('[data-camada-forma]').scrollIntoViewIfNeeded(); await p.waitForTimeout(300)

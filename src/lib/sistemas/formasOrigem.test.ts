@@ -86,3 +86,49 @@ describe('transformações das opções (v0.38.0)', () => {
     expect(r.ataques.some(a => a.nome.startsWith('Rugido'))).toBe(false) // sem dado, não é ataque
   })
 })
+
+describe('transformado no combate (v0.37.8)', () => {
+  const comRolagem = (extra: Record<string, unknown>) => {
+    const base = sistemaEmBranco() as Record<string, unknown>
+    const campos = [{ id: 'fruta', nome: 'Akuma no Mi', tipo: 'escolha', opcoes: [{ nome: 'Dragão', formas: [
+      { nome: 'Completa', nivel: 'completa', vidaMax: 60, bonus: { FOR: 4 }, golpes: [] }] }] }]
+    const r = validarSistema({ ...base, ...extra, nome: 'Teste', campos, atributos: [{ id: 'FOR', nome: 'Força', min: 0, max: 20, padrao: 2 }, { id: 'AGI', nome: 'Agilidade', min: 0, max: 20, padrao: 2 }],
+      pericias: { modo: 'valor', total: 'VALOR', lista: [{ id: 'luta', nome: 'Luta', atributo: 'FOR' }] }, derivados: [], recursos: [{ id: 'vida', nome: 'Vida', maxFixo: 30 }] }, { id: ID })
+    if (!r.ok) throw new Error(r.erros.join('; '))
+    return r.sistema
+  }
+  const transformado = (s: Sistema) => {
+    const d0 = { ...fichaVazia(s), campos: { ...fichaVazia(s).campos, fruta: 'Dragão' }, atributos: { FOR: 3, AGI: 2 } }
+    return transformar(s, d0, formasDaOrigem(s, d0)[0].forma) as typeof d0
+  }
+
+  it('parada: o ataque rola os dados da forma (Força 3 + 4 = 7d20)', () => {
+    const s = comRolagem({ rolagem: 'parada', parada: { lados: 20 } })
+    const d = transformado(s), r = resumoCombate(s, d)
+    expect(r.testes.find(t => t.id === 'atributo:FOR')?.dados).toBe(7)
+    expect(r.testes.find(t => t.id === 'pericia:luta')?.dados).toBe(7)
+    expect(r.testes.find(t => t.id === 'atributo:AGI')?.dados).toBe(2)
+    expect(resumoCombate(s, voltarAoNormal(d)).testes.find(t => t.id === 'atributo:FOR')?.dados).toBe(3)
+  })
+
+  it('d20 com modificador: o bônus sobe pela fórmula do sistema', () => {
+    const s = comRolagem({ rolagem: 'd20', formulaModificador: 'piso((X - 10) / 2)' })
+    const d0 = transformado(s), d = { ...d0, atributos: { FOR: 12, AGI: 10 } } // FOR 12 (+1) → 16 (+3)
+    const antes = resumoCombate(s, voltarAoNormal(d)), agora = resumoCombate(s, d)
+    expect(agora.testes.find(t => t.id === 'atributo:FOR')!.valor - antes.testes.find(t => t.id === 'atributo:FOR')!.valor).toBe(2)
+    expect(agora.testes.find(t => t.id === 'pericia:luta')!.valor - antes.testes.find(t => t.id === 'pericia:luta')!.valor).toBe(2)
+  })
+
+  it('o dano vai para a vida da forma, e a vida normal fica intacta', async () => {
+    const { aplicarNaVida, vidaAtual } = await import('./combate')
+    const s = comRolagem({ rolagem: 'd20' })
+    const d = transformado(s), r = resumoCombate(s, d)
+    expect(r.vida).toMatchObject({ nome: 'Vida da forma', atual: 60, max: 60 })
+    const depois = aplicarNaVida(d as unknown as Record<string, unknown>, r.vida!.id, 15, r.vida!.max)
+    expect(vidaAtual(depois, r.vida!.id)).toBe(45)
+    expect((depois.recursos as Record<string, { atual: number }>).vida?.atual ?? 0).toBe(d.recursos.vida?.atual ?? 0)
+    expect(resumoCombate(s, depois).vida?.atual).toBe(45)
+    // voltou ao normal: a vida é a do personagem de novo
+    expect(resumoCombate(s, voltarAoNormal(depois as unknown as typeof d)).vida?.id).toBe('vida')
+  })
+})

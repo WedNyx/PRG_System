@@ -9,7 +9,7 @@ import { montarRolagem, rolarExpressao } from '../dice'
 import type { DadosFicha, Sistema } from './tipos'
 import { danoAssim } from './assimilacao'
 import { expressaoGraus, grauValido } from './graus'
-import { formaAtiva, imagemDaForma, type NivelForma } from './extrasFicha'
+import { ajusteDaForma, chave as chaveExtras, formaAtiva, imagemDaForma, type NivelForma } from './extrasFicha'
 
 export const METROS_POR_CELULA = 1.5
 export const ALCANCE_CORPO = 1.5
@@ -45,7 +45,10 @@ export function resumoCombate(s: Sistema, bruto: unknown): ResumoCombate {
   const vidaDef = s.recursos.find(r => /^(pv|vida|hp|pontos_de_vida)$/i.test(r.id)) ?? s.recursos.find(r => /^(pv|vida|hp)/i.test(r.id)) ?? s.recursos[0]
   // Assimilação: a vida são os seis níveis de Saúde somados (o dano desce do nível 6 para o 1).
   const assimilacao = s.rolagem === 'assimilacao'
-  const vida = assimilacao ? vidaSaude(recursos) : vidaDef ? recursos.find(r => r.id === vidaDef.id)! : null
+  const fa = formaAtiva(d, s)
+  // v0.37.8: transformado numa forma com vida própria, o dano e a cura vão para a vida da forma (e o token mostra ela).
+  const vida = fa && fa.vidaMax !== undefined ? { id: PREFIXO_VIDA_FORMA + fa.id, nome: 'Vida da forma', atual: Number(d.marcas?.[chaveExtras.vidaForma(fa.id)] ?? fa.vidaMax) || 0, max: fa.vidaMax }
+    : assimilacao ? vidaSaude(recursos) : vidaDef ? recursos.find(r => r.id === vidaDef.id)! : null
 
   let defesa: ResumoCombate['defesa'] = null
   const der = s.derivados.find(x => /^(ca|defesa|def|esquiva|aparar|defesa_passiva)$/i.test(x.id))
@@ -62,7 +65,6 @@ export function resumoCombate(s: Sistema, bruto: unknown): ResumoCombate {
       ...(p.recurso ? { recurso: p.recurso, custo: p.custo ?? 0 } : {}) })),
   ]
   // Transformado: os golpes da forma com dado viram ataques (o custo e os usos continuam na ficha, em “Usar”).
-  const fa = formaAtiva(d, s)
   if (fa) for (const g of fa.golpes) if (g.expressao) ataques.push({ tipo: 'poder', id: 'forma_' + g.id, nome: `${g.nome} (${fa.nome})`, dano: g.expressao.replace(/\s+/g, '').toLowerCase(), alcance: ALCANCE_CORPO })
   const forma = fa ? { forma: { id: fa.id, nome: fa.nome, ...(fa.nivel ? { nivel: fa.nivel } : {}), imagem: imagemDaForma(d, fa) } } : {}
 
@@ -94,12 +96,16 @@ export function resumoCombate(s: Sistema, bruto: unknown): ResumoCombate {
     return { vida, defesa, ataques, testes, testePadrao: melhor?.id ?? null, recursos, iniciativa: 0, ...forma }
   }
   const parada = s.rolagem === 'parada'
+  // v0.37.8: transformado, os testes usam os atributos da forma (dados da parada, modificador ou valor).
+  const aj = ajusteDaForma(s, d)
+  const vars = aj.forma ? { ...c.vars, ...Object.fromEntries(s.atributos.map(a => [a.id, aj.mudou(a.id) ? aj.valor(a.id) : Number(c.vars[a.id]) || 0])) } : c.vars
   const testes: Teste[] = [
     ...(s.pericias?.lista ?? []).map(p => parada && !p.atributo
       // Parada sem atributo (Blades): o próprio valor da ação é a quantidade de dados.
       ? { id: 'pericia:' + p.id, nome: p.nome, valor: 0, dados: Number(c.pericias[p.id] ?? 0) || 0 }
-      : { id: 'pericia:' + p.id, nome: p.nome, valor: Number(c.pericias[p.id] ?? 0) || 0, ...(parada ? { dados: dadosDaPericia(s, c.vars, p.atributo) } : {}) }),
-    ...s.atributos.map(a => parada ? { id: 'atributo:' + a.id, nome: a.nome, valor: 0, dados: Number(c.vars[a.id]) || 0 } : { id: 'atributo:' + a.id, nome: a.nome, valor: Number(s.formulaModificador ? c.mods[a.id] : c.vars[a.id]) || 0 }),
+      : { id: 'pericia:' + p.id, nome: p.nome, valor: (Number(c.pericias[p.id] ?? 0) || 0) + (parada ? 0 : aj.deltaMod(p.atributo)), ...(parada ? { dados: dadosDaPericia(s, vars, p.atributo) } : {}) }),
+    ...s.atributos.map(a => parada ? { id: 'atributo:' + a.id, nome: a.nome, valor: 0, dados: Number(vars[a.id]) || 0 }
+      : { id: 'atributo:' + a.id, nome: a.nome, valor: (Number(s.formulaModificador ? c.mods[a.id] : c.vars[a.id]) || 0) + (s.formulaModificador ? aj.deltaMod(a.id) : aj.mudou(a.id) ? aj.valor(a.id) - (Number(c.vars[a.id]) || 0) : 0) }),
   ]
   // Sugestão: o maior entre as perícias de luta/pontaria e os atributos (empate: a perícia).
   const candidatos = testes.filter(t => !t.id.startsWith('pericia:') || ATAQUE.test(t.nome))
@@ -111,7 +117,7 @@ export function resumoCombate(s: Sistema, bruto: unknown): ResumoCombate {
   const campoIni = s.campos.find(x => x.tipo === 'numero' && /iniciativa/i.test(x.id + x.nome))
   const atrIni = s.atributos.find(x => /^(DES|DEX|AGI|REF)/i.test(x.id) || /destreza|agilidade|reflexo/i.test(x.nome))
   if (derIni && typeof c.derivados[derIni.id] === 'number') iniciativa = c.derivados[derIni.id] as number
-  else if (perIni) { iniciativa = Number(c.pericias[perIni.id] ?? 0) || 0; if (parada) iniciativaDados = dadosDaPericia(s, c.vars, perIni.atributo) }
+  else if (perIni) { iniciativa = Number(c.pericias[perIni.id] ?? 0) || 0; if (parada) iniciativaDados = dadosDaPericia(s, vars, perIni.atributo) }
   else if (campoIni) iniciativa = Number(d.campos[campoIni.id]) || 0
   else if (atrIni) iniciativa = testes.find(t => t.id === 'atributo:' + atrIni.id)?.valor ?? 0
   return { vida, defesa, ataques, testes, testePadrao: melhor?.id ?? null, recursos, iniciativa, ...(iniciativaDados !== undefined ? { iniciativaDados } : {}), ...forma }
@@ -126,7 +132,10 @@ function vidaSaude(recursos: ResumoCombate['recursos']): ResumoCombate['vida'] {
   return { id: 'saude', nome: 'Saúde', atual: niveis.reduce((t, r) => t + r.atual, 0), max }
 }
 /** Vida atual de uma ficha (para o recurso virtual 'saude', a soma dos níveis). */
+/** Vida de uma forma ativa (v0.37.8): fica nas marcações da ficha (fv_<forma>). */
+export const PREFIXO_VIDA_FORMA = 'forma:'
 export function vidaAtual(d: Record<string, unknown>, vidaId: string): number {
+  if (vidaId.startsWith(PREFIXO_VIDA_FORMA)) return Number((d.marcas as Record<string, unknown> | undefined)?.[chaveExtras.vidaForma(vidaId.slice(PREFIXO_VIDA_FORMA.length))] ?? 0) || 0
   const rec = (d.recursos as Record<string, { atual: number }> | undefined) ?? {}
   if (vidaId === 'saude') return NIVEIS_SAUDE.reduce((t, id) => t + (Number(rec[id]?.atual) || 0), 0)
   return Number(rec[vidaId]?.atual ?? 0) || 0
@@ -233,6 +242,13 @@ export function rolarDano(expressao: string, s?: Sistema) {
 
 /** Aplica dano (ou cura, se negativo) no recurso de vida da ficha. Não passa do máximo nem fica abaixo de 0. */
 export function aplicarNaVida(d: Record<string, unknown>, vidaId: string, dano: number, max: number | null): Record<string, unknown> {
+  if (vidaId.startsWith(PREFIXO_VIDA_FORMA)) {
+    const k = chaveExtras.vidaForma(vidaId.slice(PREFIXO_VIDA_FORMA.length)), marcas = { ...((d.marcas as Record<string, unknown>) ?? {}) }
+    const atual = Number(marcas[k] ?? max ?? 0) || 0
+    let novo = Math.max(0, atual - dano)
+    if (max !== null && max !== undefined) novo = Math.min(novo, Math.max(max, atual))
+    return { ...d, marcas: { ...marcas, [k]: novo } }
+  }
   const recursos = { ...((d.recursos as Record<string, { atual: number; max?: number }>) ?? {}) }
   if (vidaId === 'saude') {
     // Assimilação: o dano tira do nível mais alto que ainda tem pontos (6 → 1); a cura enche de baixo para cima.

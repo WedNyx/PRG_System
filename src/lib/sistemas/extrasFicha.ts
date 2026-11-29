@@ -10,6 +10,7 @@
  */
 import type { DadosFicha, Sistema } from './tipos'
 import { imagemDaPlataforma } from '../imagens'
+import { avaliarSeguro } from './formula'
 
 export type ExtraFicha = 'marcas' | 'formas' | 'invocacoes' | 'efeitos'
 export const EXTRAS: { id: ExtraFicha; nome: string; icone: string; descricao: string }[] = [
@@ -155,6 +156,21 @@ export const formaAtiva = (d: DadosFicha, s?: Sistema) => {
 export const imagemDaForma = (d: Pick<DadosFicha, 'imagensFormas'>, f: Forma) => d.imagensFormas?.[f.id] ?? f.imagem ?? null
 /** Valor do atributo na forma: o escrito na forma (formas da ficha) ou o normal + o bônus do autor. */
 export const atributoNaForma = (f: Forma, id: string, base: number) => f.atributos[id] ?? base + (f.bonus?.[id] ?? 0)
+/**
+ * Valores que os testes usam agora (v0.37.8): transformado, cada atributo vale o da forma, e as perícias
+ * ganham a diferença do modificador (com a fórmula do sistema). Sem forma ativa, tudo igual à ficha normal.
+ */
+export function ajusteDaForma(s: Sistema, d: Pick<DadosFicha, 'atributos' | 'campos' | 'marcas' | 'formas'>) {
+  const forma = formaAtiva(d as DadosFicha, s)
+  const base = (id: string) => Number(d.atributos?.[id] ?? s.atributos.find(a => a.id === id)?.padrao ?? 0) || 0
+  const valor = (id: string) => forma ? atributoNaForma(forma, id, base(id)) : base(id)
+  const mod = (x: number) => s.formulaModificador ? Math.floor(avaliarSeguro(s.formulaModificador, { X: x }) ?? x) : x
+  const melhor = (ids: string[], f: (id: string) => number) => Math.max(...ids.map(a => mod(f(a))))
+  /** Quanto o modificador do atributo (ou do melhor de 'FOR/AGI') muda na forma. */
+  const deltaMod = (atributo?: string) => { if (!forma || !atributo) return 0; const ids = atributo.split('/'); return melhor(ids, valor) - melhor(ids, base) }
+  const mudou = (id: string) => !!forma && valor(id) !== base(id)
+  return { forma, base, valor, deltaMod, mudou }
+}
 export const mexeEmAtributos = (f: Forma) => Object.keys(f.atributos).length > 0 || Object.keys(f.bonus ?? {}).length > 0
 
 /** Recurso de onde sai o custo das habilidades: o primeiro cujo nome fala de essência, mana, PE ou MP. */

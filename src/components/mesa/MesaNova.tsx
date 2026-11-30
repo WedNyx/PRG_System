@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { AudioLines, Map as MapaIcone, BrickWall, Grid3x3, Glasses, Flame, Trash, SquareDashed, Sun, ArrowDown, ArrowLeft, ArrowUp, BookOpen, CircleHelp, Crown, Globe, Library, MoreHorizontal, ScrollText, CloudFog, Dices, Eraser, Eye, EyeOff, Hand, History, Image as ImageIcon, Layers, Lock, LockOpen, MapPin, MessageSquare, Music2, Pencil, Plus, Ruler, Settings2, Square, Swords, Trash2, UserRound, Volume2, VolumeX, X } from 'lucide-react'
+import { AudioLines, Map as MapaIcone, BrickWall, Grid3x3, Glasses, Flame, Trash, SquareDashed, Sun, ArrowDown, ArrowLeft, ArrowUp, BookOpen, CircleHelp, Crown, Globe, Library, MoreHorizontal, ScrollText, CloudFog, Dices, Eraser, Eye, EyeOff, Hand, History, Image as ImageIcon, Layers, Lock, LockOpen, MapPin, MessageSquare, Music2, Pencil, Plus, RotateCw, Ruler, Settings2, Square, Swords, Trash2, UserRound, Volume2, VolumeX, X } from 'lucide-react'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/client'
 import { api, ErroNuvem } from '@/lib/nuvem/cliente'
@@ -15,6 +15,7 @@ import { aplicarVisual, limparVisual } from '@/lib/visual'
 import { corPadraoCursor, criarLojaCursores, CORES_CURSOR } from '@/lib/mesa/cursores'
 import MapaMesa, { type CursorRemoto, type ModoMesa, type Ping, type PreviaArea, type ReguaRemota, type TokenMapa } from './MapaMesa'
 import { caminhoLivre, FORMAS_PAREDE, lerParedes, TIPOS_PAREDE, type FormaParede, type TipoParede } from '@/lib/mesa/paredes'
+import { normalizarRotacao } from '@/lib/mesa/posicaoToken'
 import { normalizarVisao, type VisaoToken } from '@/lib/mesa/visao'
 import { CORES_AREA, FORMAS_AREA, lerAreasEfeito, tokensNaArea, type AreaEfeito, type FormaArea } from '@/lib/mesa/areasEfeito'
 import RolagemCentral, { type RolagemCentralHandle } from '@/components/dados/RolagemCentral'
@@ -46,9 +47,10 @@ import NaTela from '@/components/NaTela'
 import FichaNaMesa from './FichaNaMesa'
 import { DanoEmVarios, PainelIniciativa } from './Iniciativa'
 
-type Cena = { id: string; nome: string; mapa_url: string | null; grid_cols: number; grid_rows: number; fog_ativo: boolean; fog_revelado: string[]; ativa: boolean; camadas: Camada[]; tokens_travados: boolean; fog_areas?: AreaNevoa[] | null; areas_efeito?: unknown; paredes?: unknown; visao_dinamica?: boolean | null; visao_alcance?: number | null; escuridao?: number | null; luz_revela_nevoa?: boolean | null }
+type Cena = { id: string; nome: string; mapa_url: string | null; grid_cols: number; grid_rows: number; fog_ativo: boolean; fog_revelado: string[]; ativa: boolean; camadas: Camada[]; tokens_travados: boolean; fog_areas?: AreaNevoa[] | null; areas_efeito?: unknown; paredes?: unknown; visao_dinamica?: boolean | null; visao_alcance?: number | null; escuridao?: number | null; luz_revela_nevoa?: boolean | null; encaixar?: boolean | null }
 type Token = { id: string; nome: string; cor: string; imagem_url: string | null; x: number; y: number; visivel: boolean; npc: boolean; hp_atual: number | null; hp_max: number | null; condicoes: string[]; condicoes_rodadas?: Record<string, number> | null; condicoes_dano?: Record<string, string> | null; morte?: Morte | null; dono_id: string | null; ficha_id: string | null; ficha_modelo?: string | null; movimento: 'dono' | 'todos' | 'mestre'; tamanho: number; luz?: LuzToken | null; visao?: VisaoToken | null
-  /** v0.38.0: transformação ativa da ficha ligada (a imagem já vem trocada). */ forma?: { nome: string; nivel?: string } | null }
+  /** v0.38.0: transformação ativa da ficha ligada (a imagem já vem trocada). */ forma?: { nome: string; nivel?: string } | null
+  /** v0.38.2: giro em graus (0–359). */ rotacao?: number | null }
 export type Evento = { id: number; tipo: 'chat' | 'rolagem' | 'sistema' | 'ataque'; dados?: DadosAtaque | null; visibilidade: 'publica' | 'mestre' | 'privada'; autor_id: string | null; destinatario_id: string | null; personagem: string | null; texto: string | null; expressao: string | null; resultados: number[] | null; total: number | null; criado_em: string; autor: { apelido: string } | null }
 type Iniciativa = { id: string; nome: string; valor: number; tokenId?: string | null }
 export type Estado = {
@@ -128,6 +130,8 @@ export default function MesaNova({ campanhaId }: { campanhaId: string }) {
   const [fechada, setFechada] = useState(false)
   // Mudanças que aparecem na hora (antes do servidor confirmar): posições de tokens e traços de desenho.
   const [posicoes, setPosicoes] = useState<Record<string, Pendente & { x: number; y: number }>>({})
+  /** Giro ao vivo (v0.38.2): o meu enquanto arrasto a alça e o dos outros pelo canal, até o servidor confirmar. */
+  const [giros, setGiros] = useState<Record<string, Pendente & { r: number }>>({})
   const [tracos, setTracos] = useState<Record<string, Pendente & { id: string; cor: string; pontos: number[] }>>({})
   const ultimoEnvio = useRef<Record<string, number>>({})
   const canal = useRef<RealtimeChannel | null>(null)
@@ -184,6 +188,7 @@ export default function MesaNova({ campanhaId }: { campanhaId: string }) {
       // O que o servidor já confirmou deixa de ser "pendente" (e o que ficou velho demais também).
       const agora = Date.now()
       setPosicoes(m => limpar(m, (id, v) => v.ate > agora && !novo.tokens.some(t => t.id === id && t.x === v.x && t.y === v.y)))
+      setGiros(m => limpar(m, (id, v) => v.ate > agora && !novo.tokens.some(t => t.id === id && (t.rotacao ?? 0) === v.r)))
       setTracos(m => limpar(m, (id, v) => v.ate > agora && !novo.desenhos.some(d => d.id === id)))
     } catch (er) {
       // Sessão fechada pelo mestre: ninguém (além do mestre) fica na mesa.
@@ -219,8 +224,11 @@ export default function MesaNova({ campanhaId }: { campanhaId: string }) {
       })
       // Ao vivo: token sendo arrastado/solto e traço sendo desenhado por outra pessoa.
       .on('broadcast', { event: 'token' }, ({ payload }) => {
-        const t = payload as { id?: unknown; x?: unknown; y?: unknown }
-        if (typeof t.id === 'string' && Number.isInteger(t.x) && Number.isInteger(t.y)) setPosicoes(m => ({ ...m, [t.id as string]: { x: t.x as number, y: t.y as number, ate: Date.now() + 6000 } }))
+        const t = payload as { id?: unknown; x?: unknown; y?: unknown; r?: unknown }
+        if (typeof t.id !== 'string') return
+        // v0.38.2: posição livre (frações de casa) e giro.
+        if (Number.isFinite(t.x) && Number.isFinite(t.y)) setPosicoes(m => ({ ...m, [t.id as string]: { x: t.x as number, y: t.y as number, ate: Date.now() + 6000 } }))
+        const r = normalizarRotacao(t.r); if (r !== null) setGiros(m => ({ ...m, [t.id as string]: { r, ate: Date.now() + 6000 } }))
       })
       .on('broadcast', { event: 'traco' }, ({ payload }) => {
         const d = payload as { id?: unknown; cor?: unknown; pontos?: unknown }
@@ -367,7 +375,7 @@ export default function MesaNova({ campanhaId }: { campanhaId: string }) {
   const sessaoAberta = !!e.sessao?.aberta
   const cena = e.cenaAtiva
   const travada = !!cena?.tokens_travados
-  const tokensMapa: TokenMapa[] = e.tokens.map(t => ({ ...t, ...(posicoes[t.id] ? { x: posicoes[t.id].x, y: posicoes[t.id].y } : {}), tamanho: t.tamanho ?? 1, rodadas: t.condicoes_rodadas ?? {}, morte: t.morte ?? null, meu: t.dono_id === e.eu, jogador: !t.npc && !!t.dono_id, luz: t.luz ?? null, podeMover: !espectador && podeMoverToken({ movimento: t.movimento ?? 'dono', dono_id: t.dono_id }, e.eu, admin, travada) }))
+  const tokensMapa: TokenMapa[] = e.tokens.map(t => ({ ...t, ...(posicoes[t.id] ? { x: posicoes[t.id].x, y: posicoes[t.id].y } : {}), rotacao: giros[t.id]?.r ?? t.rotacao ?? 0, podeGirar: !espectador && (admin || t.dono_id === e.eu), tamanho: t.tamanho ?? 1, rodadas: t.condicoes_rodadas ?? {}, morte: t.morte ?? null, meu: t.dono_id === e.eu, jogador: !t.npc && !!t.dono_id, luz: t.luz ?? null, podeMover: !espectador && podeMoverToken({ movimento: t.movimento ?? 'dono', dono_id: t.dono_id }, e.eu, admin, travada) }))
   const token = e.tokens.find(t => t.id === tokenAberto)
   const fichaDoToken = (tokenId: string) => { const tk = e.tokens.find(t => t.id === tokenId); const fid = tk ? tk.ficha_id ?? tk.ficha_modelo : null; return fid ? fichasMesa?.find(f => f.id === fid) ?? null : null }
   /** Abre a janela de ataque já com a melhor arma/poder e o teste sugerido da ficha. */
@@ -396,6 +404,13 @@ export default function MesaNova({ campanhaId }: { campanhaId: string }) {
     setPosicoes(m => ({ ...m, [id]: { x, y, ate: Date.now() + 8000 } }))
     aoVivo('token:' + id, 0, 'token', { id, x, y }, true)
     await acao({ acao: 'token_mover', tokenId: id, x, y, ...(livre ? { atravessar: true } : {}) }).catch(() => setPosicoes(m => limpar(m, k => k !== id)))
+  }
+  /** Gira o token (v0.38.2): ao vivo para todos enquanto arrasta a alça; ao soltar, o servidor guarda. */
+  async function girarToken(id: string, graus: number, final: boolean) {
+    const r = normalizarRotacao(graus); if (r === null) return
+    setGiros(m => ({ ...m, [id]: { r, ate: Date.now() + 8000 } }))
+    aoVivo('giro:' + id, final ? 0 : 60, 'token', { id, r }, final)
+    if (final) await acao({ acao: 'token_editar', tokenId: id, rotacao: r }).catch(() => setGiros(m => limpar(m, k => k !== id)))
   }
   function desenhar(pontos: number[], id: string) {
     if (!cena) return
@@ -428,7 +443,7 @@ export default function MesaNova({ campanhaId }: { campanhaId: string }) {
     ...(!espectador ? [{ id: 'diario', icone: BookOpen, nome: 'Diário', partes: [{ id: 'campanha', icone: BookOpen, nome: 'Diário', ajuda: 'Sessões, anotações (privadas ou compartilhadas)' + (admin ? ' e recompensas (XP, moedas, pontos).' : '.') } as Parte] }] : []),
     ...(admin ? [{ id: 'mestre', icone: Crown, nome: 'Mestre', partes: [
       { id: 'mestre', icone: MapaIcone, nome: 'Cenas e mapa', ajuda: 'Troque a cena que está na mesa, crie cenas novas e monte o mapa (tamanho e imagens).' },
-      { id: 'visao', icone: CloudFog, nome: 'Névoa e luz', ajuda: 'O que os jogadores veem: névoa, visão dos personagens, escuridão e travar os tokens.' },
+      { id: 'visao', icone: CloudFog, nome: 'Névoa e luz', ajuda: 'O que os jogadores veem: névoa, visão dos personagens, escuridão, travar os tokens e encaixar na grade.' },
       { id: 'regras', icone: Settings2, nome: 'Combate e descanso', ajuda: 'Quem pode desenhar e pôr áreas de efeito, como o dano entra, a regra de vida 0 e o descanso do grupo.' },
       { id: 'biblioteca', icone: Library, nome: 'Biblioteca', ajuda: 'Itens e poderes prontos para entregar com “🎁 Dar”.' },
       { id: 'tabelas', icone: Dices, nome: 'Tabelas', ajuda: 'Role na hora nomes, encontros, rumores e tesouros (para todos ou só para você).' },
@@ -562,7 +577,8 @@ export default function MesaNova({ campanhaId }: { campanhaId: string }) {
           onCriarParedes={ws => void acao({ acao: 'parede_criar', cenaId: cena.id, paredes: ws }).catch(() => {})}
           onApagarParede={id => void acao({ acao: 'parede_excluir', cenaId: cena.id, id }).catch(() => {})}
           onPorta={espectador ? undefined : id => { const w = paredesCena.find(x => x.id === id); void acao({ acao: 'porta', cenaId: cena.id, id }).then(() => toast(w?.aberta ? '🚪 Porta fechada.' : '🚪 Porta aberta.')).catch(() => {}) }}
-          onArrastando={(id, x, y) => aoVivo('token:' + id, 60, 'token', { id, x, y })}
+          onArrastando={(id, x, y) => aoVivo('token:' + id, 50, 'token', { id, x, y })}
+          encaixar={!!cena.encaixar} onGirarToken={(id, g, final) => void girarToken(id, g, final)}
           onTracando={(id, pontos) => aoVivo('traco:' + id, 120, 'traco', { id, cor, pontos })}
           onCursor={(x, y) => enviarCursor(x, y)} />
           : <div className="flex h-full items-center justify-center p-6 text-center text-(--a-b4aeca)">{admin ? 'Crie uma cena em "Mestre → Cenas e mapa" para começar.' : 'O mestre ainda não abriu nenhuma cena.'}</div>}
@@ -744,6 +760,8 @@ function PainelMestre({ parte, e, acao, campanhaId, setModo }: { parte: 'cenas' 
       <VisaoPersonagens cena={cena} acao={acao} />
       {cena.fog_ativo && <AreasNevoa cena={cena} acao={acao} setModo={setModo} />}
       <Iluminacao key={cena.id + ':' + (cena.escuridao ?? 0)} cena={cena} acao={acao} />
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" data-encaixar checked={!!cena.encaixar} onChange={x => acao({ acao: 'cena_editar', cenaId: cena.id, encaixar: x.target.checked }).catch(() => {})} />
+        <span><Grid3x3 size={14} className="inline" /> Encaixar na grade <span className="text-xs text-(--a-b4aeca)">(desligado: os tokens andam livres pelo mapa)</span></span></label>
       <button type="button" className={btn} onClick={() => acao({ acao: 'cena_editar', cenaId: cena.id, tokens_travados: !cena.tokens_travados })}>{cena.tokens_travados ? <><LockOpen size={14} /> Destravar tokens dos jogadores</> : <><Lock size={14} /> Travar tokens dos jogadores</>}</button>
     </section>}
 
@@ -855,6 +873,7 @@ function TokenModal({ t, admin, eu, acao, campanhaId, fechar, atacar, abrirFicha
       </div>}
       {pode && <LuzDoToken key={JSON.stringify(t.luz ?? null)} t={t} acao={acao} />}
       {pode && <VisaoDoToken key={'v' + JSON.stringify(t.visao ?? null)} t={t} acao={acao} />}
+      {pode && <GiroDoToken key={'g' + (t.rotacao ?? 0)} t={t} acao={acao} />}
       {pode && <label className={btn + ' mt-3 cursor-pointer'}><ImageIcon size={14} /> Trocar imagem do token<input type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={async x => {
         const f = x.target.files?.[0]; x.target.value = ''; if (!f) return
         try { const { url } = await enviarImagem(campanhaId, eu, f); await acao({ acao: 'token_editar', tokenId: t.id, imagem_url: url }) } catch (er) { toast.error(msg(er)) }
@@ -869,6 +888,24 @@ function TokenModal({ t, admin, eu, acao, campanhaId, fechar, atacar, abrirFicha
       {!pode && <p className="mt-3 flex items-center gap-1 text-xs text-(--a-b4aeca)"><Lock size={12} /> Só o mestre ou o dono deste token altera.</p>}
     </div>
   </div></NaTela>
+}
+
+/** Giro do token (v0.38.2): ângulo exato, de 15 em 15 e de volta para cima. No mapa, a alça ↻ gira com o mouse ou o dedo. */
+function GiroDoToken({ t, acao }: { t: Token; acao: Acao }) {
+  const atual = t.rotacao ?? 0
+  const [v, setV] = useState(String(atual))
+  const salvar = (g: number) => { const r = normalizarRotacao(g); if (r === null) return; setV(String(r)); void acao({ acao: 'token_editar', tokenId: t.id, rotacao: r }).catch(() => {}) }
+  return <div data-giro-token className="mt-3 rounded-lg bg-(--s-1e1a30) p-2 text-xs">
+    <p className="mb-1 flex items-center gap-1 text-sm font-semibold"><RotateCw size={14} /> Girar o token</p>
+    <div className="flex flex-wrap items-center gap-1.5">
+      <button type="button" className={btn + ' !px-2'} aria-label="Girar 15° para a esquerda" onClick={() => salvar(atual - 15)}>↺ 15°</button>
+      <input aria-label="Ângulo do token (graus)" type="number" min={0} max={359} inputMode="numeric" value={v} onChange={x => setV(x.target.value)}
+        onBlur={() => { if (Number(v) !== atual) salvar(Number(v)) }} onKeyDown={x => { if (x.key === 'Enter') salvar(Number(v)) }} className={input + ' !w-20'} /><span>°</span>
+      <button type="button" className={btn + ' !px-2'} aria-label="Girar 15° para a direita" onClick={() => salvar(atual + 15)}>↻ 15°</button>
+      {atual !== 0 && <button type="button" className={btn + ' !px-2'} onClick={() => salvar(0)}>Para cima (0°)</button>}
+    </div>
+    <p className="mt-1 text-[11px] text-(--a-a998bd)">No mapa, arraste a alça ↻ do token para girar livre; segurando Shift, gira de 15 em 15°.</p>
+  </div>
 }
 
 /** Áreas de efeito que estão no mapa (v0.34.9): quantos alvos cada uma pega, tirar e, para o mestre, dano nos atingidos. */

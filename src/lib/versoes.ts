@@ -27,6 +27,16 @@ export function versaoValida(versao: string): boolean {
 
 export const VERSOES: Versao[] = [
   {
+    versao: '0.38.2', data: '2026-12-01',
+    titulo: 'Tokens livres e girando 360° (sugestão do Leste)',
+    itens: [
+      'Os tokens agora andam livres pelo mapa: param exatamente onde você soltar, em vez de pular de casa em casa. Para os outros, o token desliza junto com o seu dedo ou mouse.',
+      'O mestre pode ligar “Encaixar na grade” em Mestre › Névoa e luz, para a cena voltar a andar de casa em casa.',
+      'Gire os tokens 360°: arraste a alça ↻ que aparece no token (segure Shift para girar de 15 em 15°) ou digite o ângulo exato na janela do token. O dono do token e o mestre podem girar; uma setinha mostra para onde ele está virado.',
+      'Alcance dos ataques, névoa, visão e áreas de efeito continuam funcionando com os tokens livres; o alcance conta pela casa mais perto.',
+    ],
+  },
+  {
     versao: '0.38.1', data: '2026-12-01',
     titulo: 'Mesa mais leve, mouses coloridos e fluidos, e permissões de desenho',
     itens: [

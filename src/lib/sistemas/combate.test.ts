@@ -34,6 +34,8 @@ describe('combate na mesa', () => {
   it('distância igual à régua', () => {
     expect(distancia({ x: 0, y: 0 }, { x: 1, y: 1 })).toBe(1.5)
     expect(distancia({ x: 0, y: 0 }, { x: 4, y: 2 })).toBe(6)
+    expect(distancia({ x: 0, y: 0 }, { x: 1.3, y: 0.4 })).toBe(1.5)
+    expect(distancia({ x: 0.2, y: 0 }, { x: 2.9, y: 0 })).toBe(4.5)
   })
   it('vida e custo', () => {
     expect(aplicarNaVida({ recursos: { pv: { atual: 9 } } }, 'pv', 12, 12)).toEqual({ recursos: { pv: { atual: 0 } } })

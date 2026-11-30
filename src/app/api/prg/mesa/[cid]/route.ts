@@ -830,12 +830,14 @@ export const POST = rota<Ctx>(async (req, { params }) => {
       const fal = await fichaDeCombate(fichaDasRegras(al))
       const reservado = await rest<unknown[]>(`prg_mesa_eventos?id=eq.${id}&dados->>status=eq.defesa`, { method: 'PATCH', prefer: 'return=representation', body: JSON.stringify({ dados: { ...d, status: 'resolvendo' } }) })
       if (!reservado.length) throw new ErroApi(409, 'Este ataque já foi resolvido.')
-      try {
-        const r = await resolverDuelo({ cid, eu, automatico: lerRegrasCombate(camp?.combate).acerto === 'automatico', duelo, opcao, at, al, fal })
-        const novo = { ...d, defesa: r.defesa, acerto: r.acerto, dano: r.dano, status: r.status, aplicado: r.aplicado, vida: r.vida ? { depois: r.vida.depois, max: r.vida.max } : null, duelo: r.duelo, ...(r.quem.id !== al.id ? { danoEm: { id: r.quem.id, nome: r.quem.nome } } : {}) }
-        await rest(`prg_mesa_eventos?id=eq.${id}`, { method: 'PATCH', body: JSON.stringify({ dados: novo, texto: textoDuelo(at.nome, al.nome, String(d.arma ?? 'Ataque'), r.duelo, r).slice(0, 1000) }) })
-        return ok({ ok: true, dados: novo })
-      } catch (e) { await rest(`prg_mesa_eventos?id=eq.${id}`, { method: 'PATCH', body: JSON.stringify({ dados: d }) }).catch(() => {}); throw e }
+      // Só desfaz a reserva se resolverDuelo falhar: depois que ele aplica o dano automático, retomar como "defesa"
+      // deixaria escolher de novo e rolar outro dano (achado do Codex). Daí em diante, erro no PATCH final só fica pendente.
+      let r: Awaited<ReturnType<typeof resolverDuelo>>
+      try { r = await resolverDuelo({ cid, eu, automatico: lerRegrasCombate(camp?.combate).acerto === 'automatico', duelo, opcao, at, al, fal }) }
+      catch (e) { await rest(`prg_mesa_eventos?id=eq.${id}`, { method: 'PATCH', body: JSON.stringify({ dados: d }) }).catch(() => {}); throw e }
+      const novo = { ...d, defesa: r.defesa, acerto: r.acerto, dano: r.dano, status: r.status, aplicado: r.aplicado, vida: r.vida ? { depois: r.vida.depois, max: r.vida.max } : null, duelo: r.duelo, ...(r.quem.id !== al.id ? { danoEm: { id: r.quem.id, nome: r.quem.nome } } : {}) }
+      await rest(`prg_mesa_eventos?id=eq.${id}`, { method: 'PATCH', body: JSON.stringify({ dados: novo, texto: textoDuelo(at.nome, al.nome, String(d.arma ?? 'Ataque'), r.duelo, r).slice(0, 1000) }) })
+      return ok({ ok: true, dados: novo })
     }
     case 'ataque_decidir': {
       exigirAdmin(admin)

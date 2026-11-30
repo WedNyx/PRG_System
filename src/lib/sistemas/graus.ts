@@ -26,6 +26,23 @@ export function grauValido(v: unknown, g: GrausDef, max?: number): number {
 }
 /** Dado que rola com esse grau (0 → o dado do zero; sem dado → null). */
 export const dadoDoGrau = (v: number, g: GrausDef): number | null => v > 0 ? v : g.zero ?? null
+/**
+ * Cor e símbolo de cada dado (v0.38.0, pedido do GodGamer): numa olhada dá para ver se o dado é maior ou menor.
+ * Cada dado tem forma e cor próprias (d4 triângulo verde, d6 quadrado azul, d8 losango roxo, d10 estrela amarela, d12 pentágono laranja).
+ * `marca` é o símbolo em texto, para listas onde não cabe desenho (ex.: as opções de um seletor).
+ */
+export type EstiloGrau = { cor: string; marca: string; forma: 'triangulo' | 'quadrado' | 'losango' | 'estrela' | 'pentagono' | 'hexagono' | 'circulo' }
+const ESTILOS_GRAU: Record<number, EstiloGrau> = {
+  4: { cor: '#4ade80', marca: '▲', forma: 'triangulo' },
+  6: { cor: '#38bdf8', marca: '■', forma: 'quadrado' },
+  8: { cor: '#a78bfa', marca: '◆', forma: 'losango' },
+  10: { cor: '#facc15', marca: '★', forma: 'estrela' },
+  12: { cor: '#fb923c', marca: '⬟', forma: 'pentagono' },
+  20: { cor: '#f43f5e', marca: '⬢', forma: 'hexagono' },
+}
+export const estiloGrau = (lados: number | null | undefined): EstiloGrau => (lados && ESTILOS_GRAU[lados]) || { cor: '#9ca3af', marca: '●', forma: 'circulo' }
+/** Posição do dado na escada do sistema (1 = o menor): vira pontinhos ao lado do símbolo. */
+export const degrauDoGrau = (v: number, g: GrausDef) => v > 0 ? Math.max(1, g.lados.indexOf(v) + 1) : 0
 export const rotuloGrau = (v: number, g: GrausDef) => v > 0 ? 'd' + v : g.zero ? `0 (d${g.zero})` : '—'
 
 /** Expressão de um teste: o dado do atributo, o dado da perícia (se tiver) e o bônus. */

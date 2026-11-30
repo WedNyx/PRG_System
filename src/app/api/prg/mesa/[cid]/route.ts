@@ -721,7 +721,7 @@ export const POST = rota<Ctx>(async (req, { params }) => {
         if (ordem.some(o => o.tokenId === t.id)) continue
         const fc = await fichaDeCombate(fichaDasRegras(t))
         const bonus = ped.bonus !== undefined && ped.bonus !== null && ped.bonus !== '' ? (inteiro(ped.bonus, -50, 100) ?? 0) : (fc?.r.iniciativa ?? 0)
-        const r = rolarExpressao(regraDeIniciativa(fc?.s, bonus, fc?.r.iniciativaDados)) ?? rolarExpressao('1d20')!
+        const r = rolarExpressao(regraDeIniciativa(fc?.s, bonus, fc?.r.iniciativaDados, fc?.r.iniciativaGraus)) ?? rolarExpressao('1d20')!
         ordem.push({ tokenId: t.id, nome: t.nome, valor: r.total, bonus, dados: r.resultados.slice(0, 20) })
       }
       const ord = ordenarIniciativa(ordem)
@@ -811,7 +811,7 @@ export const POST = rota<Ctx>(async (req, { params }) => {
       if (!admin && t.dono_id !== eu) throw new ErroApi(403, 'Você só coloca o seu personagem no combate.')
       const fc = await fichaDeCombate(fichaDasRegras(t))
       const bonus = admin && b.bonus !== undefined && b.bonus !== null && b.bonus !== '' ? (inteiro(b.bonus, -50, 100) ?? 0) : (fc?.r.iniciativa ?? 0)
-      const r = rolarExpressao(regraDeIniciativa(fc?.s, bonus, fc?.r.iniciativaDados)) ?? rolarExpressao('1d20')!
+      const r = rolarExpressao(regraDeIniciativa(fc?.s, bonus, fc?.r.iniciativaDados, fc?.r.iniciativaGraus)) ?? rolarExpressao('1d20')!
       const valor = admin && inteiro(b.valor, -100, 1000) !== null ? inteiro(b.valor, -100, 1000)! : r.total
       const mesa = await mexerNaOrdem(cid, o => o.lista.some(x => x.tokenId === t.id) ? null : entrarNaOrdem(o.lista, { id: crypto.randomUUID(), nome: t.nome, valor, tokenId: t.id }, o.turno))
       if (!mesa) throw new ErroApi(409, `${t.nome} já está no combate.`)

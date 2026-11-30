@@ -27,6 +27,17 @@ export function versaoValida(versao: string): boolean {
 
 export const VERSOES: Versao[] = [
   {
+    versao: '0.37.10', data: '2026-11-30',
+    titulo: 'Dados com cor e símbolo nos graus, e a mesa usando os dados da ficha',
+    itens: [
+      'Nos sistemas com graus de dado (como o Projeto N.O.V.A), cada dado ganhou cor e forma próprias: d4 triângulo verde, d6 quadrado azul, d8 losango roxo, d10 estrela amarela e d12 pentágono laranja. Pontinhos mostram o degrau, do menor ao maior.',
+      'Uma legenda com os dados, do menor ao maior, aparece em Atributos e Vivências, e os seletores mostram o símbolo de cada dado.',
+      'No Teste, o resultado diz quanto saiu em cada dado (ex.: “⬟ Alma (d12): 9 · ◆ Luta (d8): 3”).',
+      'Na mesa, a iniciativa desses sistemas rola os dados da ficha: o atributo e a vivência “Iniciativa” (ou “Reflexos”). Antes era um dado fixo.',
+      'Os testes de combate só juntam a vivência com o atributo dela (ex.: Físico + luta corporal). A sugestão de ataque escolhe a vivência de luta.',
+    ],
+  },
+  {
     versao: '0.37.9', data: '2026-11-30',
     titulo: 'Fotos de perfil mais leves',
     itens: [

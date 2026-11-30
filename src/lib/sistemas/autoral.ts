@@ -7,6 +7,7 @@ import { calcular, fichaVazia } from './calculo'
 import { erroDaFormula } from './regrasRolagem'
 import { lerArvore } from './arvore'
 import { lerExtras, lerFormasDoAutor } from './extrasFicha'
+import { lerCombateGraus } from './combateGraus'
 import { lerVisualAutor } from './visualAutor'
 import { alvosDeBonus } from './inventario'
 import { avaliar, variaveisDaFormula } from './formula'
@@ -235,6 +236,7 @@ export function validarSistema(entrada: unknown, meta: { id: string; autor?: str
     campos, atributos, ...(txt(e.tituloAtributos, 40).trim() ? { tituloAtributos: txt(e.tituloAtributos, 40).trim() } : {}), ...(formulaModificador ? { formulaModificador } : {}), derivados, ...(pericias ? { pericias } : {}),
     recursos, ...(limites.length ? { limites } : {}), listas: listas.length ? listas : [{ id: 'anotacoes', nome: 'Anotações' }],
     ...(observacoes.length ? { observacoes } : {}), ...(carga ? { carga } : {}), ...(progressoes ? { progressoes } : {}),
+    ...(graus && lerCombateGraus(e.combateGraus, new Set(atributos.map(a => a.id))) ? { combateGraus: lerCombateGraus(e.combateGraus, new Set(atributos.map(a => a.id))) } : {}),
   }
   // ---- Bônus das opções (classe, espécie…) e da árvore: só em alvos que existem neste sistema ----
   const alvos = new Set(alvosDeBonus(sistema).map(a => a.id))

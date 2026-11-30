@@ -19,6 +19,8 @@ import EditorRolagem from './EditorRolagem'
 import { EXTRAS, lerExtras, type ExtraFicha } from '@/lib/sistemas/extrasFicha'
 import { lerVisualAutor } from '@/lib/sistemas/visualAutor'
 import EstudioFicha from './EstudioFicha'
+import EditorCombateGraus from './EditorCombateGraus'
+import type { CombateGraus } from '@/lib/sistemas/combateGraus'
 import EditorOpcoes, { type OpcaoDef } from './EditorOpcoes'
 import EditorProgressao, { type DefProgressao } from './EditorProgressao'
 import ArvoreHabilidades from '@/components/fichas/Arvore'
@@ -32,6 +34,7 @@ type Def = {
   pericias: { modo: 'treino' | 'valor' | 'nenhuma'; titulo?: string; livres?: boolean; total: string; treinos: Linha[]; lista: Linha[] }
   recursos: Linha[]; listas: Linha[]; limites: { nome: string; uso: string; max: string }[]; observacoes: string; carga: { formula: string; unidade: string }
   arvore: { pontos: number; nos: unknown[] }; progressao: DefProgressao | null
+  combateGraus?: CombateGraus
   tabelas: TabelaDef[]; regras: CapituloRegra[]; nomesSecoes: Partial<Record<SecaoFicha, string>>; visualAtributos: '' | 'lua'; extras: ExtraFicha[]; visual: NonNullable<Sistema['visual']>
 }
 const ID_TESTE = 'autoral-00000000000000000000000000000000'
@@ -63,6 +66,7 @@ function paraDef(s: Partial<Sistema> & Record<string, unknown>, auto = false): D
     recursos: l(s.recursos), listas: l(s.listas), limites: (s.limites as Def['limites']) ?? [], observacoes: ((s.observacoes as string[]) ?? []).join('\n'),
     carga: { formula: (s.carga as Sistema['carga'])?.formula ?? '', unidade: (s.carga as Sistema['carga'])?.unidade ?? 'kg' },
     arvore: { pontos: Number((s.arvore as Sistema['arvore'])?.pontos) || 0, nos: (s.arvore as Sistema['arvore'])?.nos ?? [] },
+    ...(s.combateGraus ? { combateGraus: s.combateGraus as CombateGraus } : {}),
     progressao: (s.progressoes as Sistema['progressoes'])?.classes?.length ? { classes: (s.progressoes as NonNullable<Sistema['progressoes']>).classes, colunas: (s.progressoes as NonNullable<Sistema['progressoes']>).colunas ?? {} } : null,
   }
 }
@@ -76,7 +80,7 @@ function paraEnvio(d: Def) {
     carga: d.carga.formula ? d.carga : undefined,
     ...(d.arvore.nos.length ? { arvore: d.arvore } : {}),
     ...(d.progressao ? { progressoes: d.progressao } : {}),
-    ...(d.rolagem === 'graus' ? { graus: d.graus } : {}), ...(d.visualAtributos ? { visualAtributos: d.visualAtributos } : {}), ...(d.extras.length ? { extras: d.extras } : {}), ...(Object.keys(d.visual).length ? { visual: d.visual } : {}),
+    ...(d.rolagem === 'graus' ? { graus: d.graus, ...(d.combateGraus ? { combateGraus: d.combateGraus } : {}) } : {}), ...(d.visualAtributos ? { visualAtributos: d.visualAtributos } : {}), ...(d.extras.length ? { extras: d.extras } : {}), ...(Object.keys(d.visual).length ? { visual: d.visual } : {}),
     ...(d.tabelas.length ? { tabelas: d.tabelas } : {}), ...(d.regras.length ? { regras: d.regras } : {}),
     ...(Object.values(d.nomesSecoes).some(v => v?.trim()) ? { nomesSecoes: d.nomesSecoes } : {}),
   }
@@ -317,6 +321,9 @@ export default function Construtor({ idInicial }: { idInicial: string | null }) 
           </>}
         </SecaoBase>
 
+        {def.rolagem === 'graus' && <SecaoBase id="combate" titulo="⚔️ Ataques na mesa" sub="Curta e longa distância, defesas do alvo e lutar de volta" aberta={aberta === 'combate'} alternar={() => setAberta(a => a === 'combate' ? '' : 'combate')}>
+          <EditorCombateGraus valor={def.combateGraus} mudar={v => mudar(d => ({ ...d, combateGraus: v }))} atributos={def.atributos.flatMap(a => typeof a.id === 'string' && a.id ? [{ id: a.id, nome: String(a.nome ?? a.id) }] : [])} pericias={def.pericias.lista.map(p => String(p.nome ?? '')).filter(Boolean)} />
+        </SecaoBase>}
         <SecaoBase id="recursos" titulo="❤️ Recursos" sub="Vida, mana, sanidade… com máximo" aberta={aberta === 'recursos'} alternar={() => setAberta(a => a === 'recursos' ? '' : 'recursos')}>
           {def.recursos.map((r, i) => <div key={i} className="space-y-1 rounded-xl bg-(--s-171325) p-2">
             <div className="flex gap-2"><input aria-label="Nome do recurso" value={r.nome} onChange={e => mudar(d => ({ ...d, recursos: renomear(d.recursos, i, e.target.value) }))} className={input} placeholder="Ex.: Mana" />

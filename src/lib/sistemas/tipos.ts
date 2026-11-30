@@ -131,6 +131,8 @@ export type Sistema = {
    * Gera as variáveis prog_<coluna> e nivel_total.
    */
   progressoes?: { classes: { id: string; nome: string; campoNivel: string; tabela: Record<string, number[]> }[]; colunas?: Record<string, string> }
+  /** Graus de dado (v0.38.0): tipos de ataque da mesa (curta/longa distância) e as defesas do alvo. */
+  combateGraus?: import('./combateGraus').CombateGraus
   /** Árvore de habilidades padrão: toda ficha nova do sistema começa com ela (ver arvore.ts). */
   arvore?: { pontos: number; nos: unknown[] }
   /** Avisos de criação/evolução (não bloqueiam; mostram quando passa do limite). */

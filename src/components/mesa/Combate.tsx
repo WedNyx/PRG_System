@@ -10,14 +10,17 @@ import ArteItem from '@/components/fichas/ArteItem'
 import { lerRaridade } from '@/lib/itensArte'
 import RolagemAssim from '@/components/dados/RolagemAssim'
 import NaTela from '@/components/NaTela'
+import type { Duelo } from '@/lib/nuvem/dueloGraus'
 
 export type FichaMesa = { id: string; nome: string; sistema: string; dono_id: string; dono: string | null; npc: boolean; oculta: boolean; retrato: string | null; combate: ResumoCombate | null }
 export type DadosAtaque = {
   atacante: { id: string; nome: string }; alvo: { id: string; nome: string }; arma: string; defesa: number; comparar: string; acerto: boolean
-  dano: { expressao: string; resultados: number[]; total: number } | null; status: 'errou' | 'pendente' | 'aplicado' | 'ignorado' | 'resolvendo'; aplicado: number
+  dano: { expressao: string; resultados: number[]; total: number } | null; status: 'errou' | 'pendente' | 'aplicado' | 'ignorado' | 'resolvendo' | 'defesa'; aplicado: number
   vida: { depois: number | null; max: number | null } | null; distancia: number
   /** Assimilação: ataque com dados de símbolos (o chat mostra cada dado). */
   assimilacao?: { manter: number }
+  /** Graus de dado (v0.38.0): confronto do ataque com a defesa do alvo; `danoEm` = quem levou o dano (ao lutar de volta, quem atacou). */
+  duelo?: Duelo; danoEm?: { id: string; nome: string }
 }
 type TokenBase = { id: string; nome: string; x: number; y: number; ficha_id: string | null; ficha_modelo?: string | null; dono_id: string | null }
 type Acao = (b: Record<string, unknown>) => Promise<Record<string, unknown>>
@@ -93,7 +96,7 @@ export function PainelFichas({ fichas, carregar, tokens, admin, cenaId, acao, at
   </div>
 }
 
-export type EstadoAtaque = { atacante: string; fonte: string; teste: string; dano: string; bonus: string; defesa: string; alvo: string | null; mirando: boolean }
+export type EstadoAtaque = { atacante: string; fonte: string; teste: string; dano: string; bonus: string; defesa: string; alvo: string | null; mirando: boolean; /** Graus de dado: tipo de ataque (curta/longa distância). */ modo?: string }
 export const chaveFonte = (a: OpcaoAtaque) => a.tipo + ':' + a.id
 
 /** Janela do ataque: escolher arma/poder e teste, mirar no mapa, conferir distância e atacar. */
@@ -108,6 +111,10 @@ export function JanelaAtaque({ estado, mudar, tokens, ficha, admin, acao, fechar
   const alcance = opcao?.alcance ?? null
   const dist = at && al ? distancia(at, al) : null
   const fora = dist !== null && alcance !== null && dist > alcance
+  // v0.38.0: sistemas de graus com ataques do autor (ex.: N.O.V.A): curta ou longa distância, já com os dados da ficha.
+  const modos = c?.modosAtaque ?? []
+  const modoAtual = modos.find(m => m.id === estado.modo) ?? modos.find(m => !!m.distancia === ((alcance ?? 1.5) > 1.5)) ?? modos[0]
+  const [outroTeste, setOutroTeste] = useState(false)
   if (!at) return null
   if (estado.mirando) return <div className="pointer-events-none absolute inset-x-2 top-2 z-40 mx-auto flex max-w-md items-center gap-2 rounded-xl border border-amber-400/60 bg-[#2b2310]/85 p-2 text-sm text-amber-100 shadow-xl">
     <Target size={18} className="shrink-0" /><span className="flex-1">Toque no alvo de <strong>{at.nome}</strong>{alcance ? ` · alcance ${alcance} m` : ''}</span>
@@ -121,7 +128,8 @@ export function JanelaAtaque({ estado, mudar, tokens, ficha, admin, acao, fechar
       const corpo: Record<string, unknown> = { acao: 'ataque', atacante: estado.atacante, alvo: al.id }
       if (opcao) corpo.fonte = { tipo: opcao.tipo, id: opcao.id }
       else corpo.dano = estado.dano
-      if (c) corpo.teste = estado.teste; else corpo.bonus = Number(estado.bonus) || 0
+      if (modos.length && !outroTeste) corpo.modo = modoAtual?.id
+      else if (c) corpo.teste = estado.teste; else corpo.bonus = Number(estado.bonus) || 0
       if (admin && estado.defesa) corpo.defesa = Number(estado.defesa) || 0
       const r = await acao(corpo)
       if (r.evento) aoAtacar(r.evento as Record<string, unknown>)
@@ -141,7 +149,15 @@ export function JanelaAtaque({ estado, mudar, tokens, ficha, admin, acao, fechar
       </div>
       {!c && <p className="mt-2 text-xs text-(--a-a99bbb)">Este token não tem ficha ligada: informe o bônus e o dano.</p>}
       {estado.fonte === 'livre' && <label className="mt-2 block">Dano<input value={estado.dano} onChange={x => mudar({ ...estado, dano: x.target.value })} maxLength={40} className={input + ' mt-1 font-mono'} placeholder="Ex.: 1d8+3" /></label>}
-      {c && c.testes.length > 0 ? <label className="mt-2 block">Teste de ataque<select value={estado.teste} onChange={x => mudar({ ...estado, teste: x.target.value })} className={input + ' mt-1'}>
+      {modos.length > 0 && !outroTeste && <div className="mt-3" data-modos-ataque>
+        <p className="font-semibold">Tipo de ataque</p>
+        <div className="mt-1 grid grid-cols-2 gap-1.5">{modos.map(m => <button key={m.id} type="button" onClick={() => mudar({ ...estado, modo: m.id })} aria-pressed={modoAtual?.id === m.id}
+          className={'rounded-xl border p-2 text-left ' + (modoAtual?.id === m.id ? 'border-(--a-b99bff) bg-(--s-3b2b57)' : 'border-(--a-4a3d63)')}>
+          <span className="block font-semibold">{m.icone ?? '⚔️'} {m.nome}</span><span className="block text-[11px] text-(--a-c4b6d4)">{m.rotulo}</span><span className="font-mono text-[11px] text-(--a-e4d3ff)">{m.expressao}</span></button>)}</div>
+        <p className="mt-1 text-[11px] text-(--a-a99bbb)">O ataque já sai rolado. O alvo escolhe como se defender (se a ficha dele tiver mais de um jeito).</p>
+        <button type="button" onClick={() => setOutroTeste(true)} className="mt-1 text-[11px] text-(--a-c4b6d4) underline">Usar outro teste</button>
+      </div>}
+      {modos.length > 0 && !outroTeste ? null : c && c.testes.length > 0 ? <label className="mt-2 block">Teste de ataque<select value={estado.teste} onChange={x => mudar({ ...estado, teste: x.target.value })} className={input + ' mt-1'}>
         {c.testes.map(t => <option key={t.id} value={t.id}>{t.nome} ({t.graus ? ['d' + (t.graus.atr || 4), t.graus.per ? 'd' + t.graus.per : ''].filter(Boolean).join(' + ') : t.assim ? [t.assim.d6 ? t.assim.d6 + 'd6' : '', t.assim.d10 ? t.assim.d10 + 'd10' : ''].filter(Boolean).join(' + ') : (t.valor >= 0 ? '+' : '') + t.valor})</option>)}</select></label>
         : <label className="mt-2 block">Bônus de ataque<input value={estado.bonus} onChange={x => mudar({ ...estado, bonus: x.target.value })} inputMode="numeric" className={input + ' mt-1'} placeholder="0" /></label>}
       <div className="mt-3 rounded-xl border border-(--a-3d3152) bg-(--s-151123) p-3">
@@ -163,12 +179,16 @@ export function CartaoAtaque({ d, admin, rolagem }: { d: DadosAtaque; admin: boo
     : d.status === 'pendente' ? <span className="rounded-full bg-amber-900/70 px-2 py-0.5 text-[11px] text-amber-100">⏳ {admin ? 'Decida no aviso do mapa' : 'Aguardando o mestre'}</span>
     : d.status === 'ignorado' ? <span className="rounded-full bg-(--s-2b2140) px-2 py-0.5 text-[11px]">🛡️ Dano anulado</span>
     : d.status === 'resolvendo' ? <span className="rounded-full bg-amber-900/70 px-2 py-0.5 text-[11px] text-amber-100">⏳ Aplicando…</span>
+    : d.status === 'defesa' ? <span className="rounded-full bg-sky-900/70 px-2 py-0.5 text-[11px] text-sky-100">🛡️ Esperando a defesa de {d.alvo.nome}</span>
     : <span className="rounded-full bg-(--s-2b2140) px-2 py-0.5 text-[11px]">💨 Errou</span>
   return <div className="mt-1 rounded-lg border border-[#5e3a52] bg-(--s-2a1726) p-2">
     <p><strong>⚔️ {d.atacante.nome}</strong> → <strong>{d.alvo.nome}</strong> <span className="text-xs text-(--a-d6c8e8)">com {d.arma} · {d.distancia} m</span></p>
     {d.assimilacao && rolagem && <RolagemAssim expressao={rolagem.expressao} resultados={rolagem.resultados} manter={d.assimilacao.manter} compacto />}
-    <p className="mt-1 text-xs text-(--a-e4d3ff)">{d.acerto ? '✅ Acertou' : '❌ Errou'}{d.comparar === 'maior_igual' ? ` (Defesa ${d.defesa})` : ''}
-      {d.dano && <> · dano <span className="font-mono">{d.dano.expressao}</span>{!d.assimilacao && <> [{d.dano.resultados.join(', ')}]</>} = <strong className="text-base text-(--a-ed9cd8)">{d.dano.total}</strong>{d.assimilacao && <span className="text-(--a-c4b6d4)"> (1 por símbolo)</span>}</>}</p>
+    {d.duelo && <p className="mt-1 text-xs text-(--a-e4d3ff)" data-duelo>{d.duelo.modo}: <span className="font-mono">{d.duelo.ataque.expressao}</span> [{d.duelo.ataque.resultados.join(', ')}] = <strong>{d.duelo.ataque.total}</strong>
+      {d.duelo.defesa && <> · {d.duelo.defesa.icone ?? '🛡️'} {d.duelo.defesa.nome}: <span className="font-mono">{d.duelo.defesa.expressao}</span> [{d.duelo.defesa.resultados.join(', ')}] = <strong>{d.duelo.defesa.total}</strong></>}
+      {d.duelo.desfecho === 'empate' && <> · 🤝 empate (metade do dano)</>}{d.duelo.desfecho === 'revida' && <> · 🔁 {d.alvo.nome} lutou de volta e venceu</>}</p>}
+    {d.status !== 'defesa' && <p className="mt-1 text-xs text-(--a-e4d3ff)">{d.duelo?.desfecho === 'revida' ? `💥 em ${d.danoEm?.nome ?? d.atacante.nome}` : d.acerto ? '✅ Acertou' : '❌ Errou'}{d.comparar === 'maior_igual' ? ` (Defesa ${d.defesa})` : ''}
+      {d.dano && <> · dano <span className="font-mono">{d.dano.expressao}</span>{!d.assimilacao && <> [{d.dano.resultados.join(', ')}]</>} = <strong className="text-base text-(--a-ed9cd8)">{d.dano.total}</strong>{d.assimilacao && <span className="text-(--a-c4b6d4)"> (1 por símbolo)</span>}</>}</p>}
     {d.assimilacao && d.dano && /d(6|10|12)\b/.test(d.dano.expressao) && <RolagemAssim expressao={d.dano.expressao} resultados={d.dano.resultados} todos compacto />}
     <div className="mt-1.5 flex flex-wrap items-center gap-1.5">{selo}</div>
   </div>
@@ -197,6 +217,27 @@ export function DecisoesMestre({ pendentes, acao }: { pendentes: { id: number; d
         <button type="button" disabled={ocupado === id} onClick={() => void decidir(id, 0)} className="rounded-md border border-amber-600/60 px-2 py-1.5 text-xs disabled:opacity-50">Não acertou</button>
       </div>}
     </li>)}</ul>}
+  </section>
+}
+
+/**
+ * Defesas esperando escolha (v0.38.0, graus de dado): quem foi atacado (ou o mestre) escolhe aguentar, desviar ou lutar de volta.
+ * A defesa rola na hora com os dados da ficha do alvo.
+ */
+export function DefesasPendentes({ pendentes, acao }: { pendentes: { id: number; d: DadosAtaque }[]; acao: Acao }) {
+  const [ocupado, setOcupado] = useState<number | null>(null)
+  if (!pendentes.length) return null
+  const escolher = async (eventoId: number, defesa: string) => { setOcupado(eventoId); try { await acao({ acao: 'ataque_defesa', eventoId, defesa }) } catch (e) { toast.error(msg(e)) } finally { setOcupado(null) } }
+  return <section aria-label="Defenda-se" data-defesas-pendentes className="w-[min(22rem,calc(100vw-1rem))] rounded-xl border border-sky-500/60 bg-[#0c1a24]/95 text-sm text-sky-50 shadow-2xl">
+    <p className="prg-sua-vez px-3 py-2 font-semibold">🛡️ {pendentes.length === 1 ? 'Um ataque: escolha a defesa' : `${pendentes.length} ataques: escolha as defesas`}</p>
+    <ul className="max-h-[40vh] space-y-2 overflow-y-auto px-3 pb-3">{pendentes.map(({ id, d }) => <li key={id} className="rounded-lg border border-sky-700/50 bg-black/30 p-2">
+      <p><strong>{d.atacante.nome}</strong> → <strong>{d.alvo.nome}</strong> <span className="text-xs text-sky-200/80">{d.duelo?.modo} · {d.arma}</span></p>
+      <p className="mt-0.5 text-xs">Ataque: <span className="font-mono">{d.duelo?.ataque.expressao}</span> = <strong className="text-base">{d.duelo?.ataque.total}</strong></p>
+      <div className="mt-2 grid gap-1.5">{d.duelo?.opcoes?.map(o => <button key={o.id} type="button" disabled={ocupado === id} onClick={() => void escolher(id, o.id)}
+        className="flex items-center justify-between gap-2 rounded-md border border-sky-600/60 bg-sky-950/60 px-2 py-1.5 text-left text-xs hover:bg-sky-900/70 disabled:opacity-50">
+        <span><strong>{o.icone ?? '🛡️'} {o.nome}</strong><span className="block text-[11px] text-sky-200/80">{o.rotulo}{o.revidar ? ' · quem tirar mais causa o dano' : ''}</span></span><span className="font-mono">{o.expressao}</span></button>)}</div>
+      <p className="mt-1 text-[11px] text-sky-200/70">Empate: o golpe entra com metade do dano.</p>
+    </li>)}</ul>
   </section>
 }
 

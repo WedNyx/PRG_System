@@ -6,7 +6,7 @@ import Aparencia from './Aparencia'
 import Moldura from '@/components/perfil/Moldura'
 import { ConfigSenha } from '@/components/perfil/Senha'
 import ApagarPerfil from '@/components/perfil/ApagarPerfil'
-import { mudarPreferencias, usePreferencias, type Preferencias } from '@/lib/preferencias'
+import { aparelhoFraco, mudarPreferencias, usePreferencias, type Preferencias } from '@/lib/preferencias'
 import type { Tema } from '@/lib/tema'
 import { limparVisual, type Visual } from '@/lib/visual'
 import { NUVEM_ATIVA } from '@/lib/nuvem/cliente'
@@ -58,6 +58,14 @@ export default function PerfilConfig({ aba, mudarAba, perfil, tema, escolherTema
           <Opcao chave="confetes" titulo="Confetes no crítico" dica="Comemoração quando sai o valor máximo do d20." />
         </section>
         <section className={bloco + ' space-y-2'} aria-labelledby="pj-mesa"><h2 id="pj-mesa" className="mb-1 text-lg font-bold">🗺️ Mesa virtual</h2>
+          <div className="rounded-xl border border-(--a-3d3152) bg-(--s-171325)/80 px-3 py-3" data-pref-mesa-leve>
+            <p className="text-sm font-semibold">⚡ Mesa leve</p>
+            <p className="text-xs text-(--a-a99bbb)">Sem dados 3D, confetes, vidro desfocado e molduras animadas: bem mais leve para celulares e computadores simples. Também dá para ligar no botão ⚡ do topo da mesa.</p>
+            <div className="mt-2 flex flex-wrap gap-1.5" role="radiogroup" aria-label="Mesa leve">
+              {([[undefined, `Automática (${aparelhoFraco() ? 'ligada neste aparelho' : 'desligada neste aparelho'})`], [true, 'Sempre ligada'], [false, 'Sempre desligada']] as const).map(([v, nome]) =>
+                <button key={String(v)} type="button" role="radio" aria-checked={pref.mesaLeve === v} onClick={() => mudarPreferencias({ mesaLeve: v })} className="prg-chip !text-xs">{nome}</button>)}
+            </div>
+          </div>
           <Opcao chave="chatAbertoPc" titulo="Chat aberto ao entrar (computador)" dica="No celular o chat sempre começa recolhido para o mapa ter espaço." />
           <Opcao chave="sonsMesa" titulo="Ouvir a Mesa de Som" dica="Efeitos e ambientes que o mestre toca." />
           <Opcao chave="sonsRepentinos" titulo="Sons de susto" dica="Grito, explosão e rugido. Desligue se preferir não levar sustos." />

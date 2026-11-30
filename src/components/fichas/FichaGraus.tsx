@@ -110,6 +110,17 @@ export function PericiasGraus({ s, d, onChange, somenteLeitura, mostrar }: { s: 
     const { [id]: _f, ...resto } = d.pericias; void _f
     onChange({ ...d, periciasExtras: extras.filter(x => x.id !== id), pericias: resto })
   }
+  /** v0.38.1 (pedido do GodGamer): vivência ligada a um atributo rola os dois juntos (ex.: Físico d8 + luta corporal d6). */
+  function rolarVivencia(x: { id: string; nome: string; atributo?: string }) {
+    const pv = valor(x.id)
+    const a = s.atributos.filter(y => doAtributo(x, y.id)).sort((p1, p2) => grauValido(d.atributos[p2.id] ?? p2.padrao, g) - grauValido(d.atributos[p1.id] ?? p1.padrao, g))[0]
+    if (!a) { void mostrar('1d' + pv, x.nome + ' (d' + pv + ')'); return }
+    const va = grauValido(d.atributos[a.id] ?? a.padrao, g), expr = expressaoGraus(va, pv, 0, g); if (!expr) return
+    void mostrar(expr, `${a.nome} + ${x.nome}`, r => [
+      `${estiloGrau(va > 0 ? va : null).marca} ${a.nome} (d${dadoDoGrau(va, g)}): ${r.resultados[0] ?? '?'} · ${estiloGrau(pv).marca} ${x.nome} (d${pv}): ${r.resultados[1] ?? '?'}`,
+      a.id === destaque && efeito ? '✦ Dado especial: ' + efeito : null,
+    ].filter(Boolean).join(' · '))
+  }
   function testar() {
     const a = s.atributos.find(x => x.id === atr), pe = lista.find(x => x.id === per)
     const va = a ? grauValido(d.atributos[a.id] ?? a.padrao, g) : null
@@ -148,7 +159,7 @@ export function PericiasGraus({ s, d, onChange, somenteLeitura, mostrar }: { s: 
               <span className="min-w-0 flex-1 truncate text-sm">{x.nome}</span>
               <select aria-label={'Grau de ' + x.nome} value={ops.includes(v) ? v : 0} disabled={somenteLeitura} onChange={e => onChange({ ...d, pericias: { ...d.pericias, [x.id]: Number(e.target.value) } })} className={sel}>
                 {!ops.includes(0) && <option value={0}>—</option>}{ops.map(o => <option key={o} value={o}>{o ? estiloGrau(o).marca + ' d' + o : '—'}</option>)}</select>
-              {v > 0 && <button type="button" onClick={() => void mostrar('1d' + v, x.nome + ' (d' + v + ')')} aria-label={'Rolar ' + x.nome} className="shrink-0 rounded-lg bg-(--s-34294f) px-2 py-1.5 hover:bg-(--s-4b3a6e)"><Dice5 size={16} aria-hidden /></button>}
+              {v > 0 && <button type="button" onClick={() => rolarVivencia(x)} aria-label={'Rolar ' + x.nome} title={x.atributo ? 'Rola o atributo e a vivência juntos' : undefined} className="shrink-0 rounded-lg bg-(--s-34294f) px-2 py-1.5 hover:bg-(--s-4b3a6e)"><Dice5 size={16} aria-hidden /></button>}
               {x.minha && !somenteLeitura && <button type="button" onClick={() => tirar(x.id)} aria-label={'Tirar ' + x.nome} className="shrink-0 rounded-lg p-1.5 text-red-200 hover:bg-(--s-34294f)"><Trash2 size={14} /></button>}
             </div>
             {x.dica && <p className="mt-1 text-[11px] text-(--a-a998bd)">{x.dica}</p>}

@@ -1,3 +1,4 @@
+import { lerPermissoesMesa, type PermissoesMesa } from '../mesa/permissoesMesa'
 // Somente servidor: combate na mesa (ataque, dano, vida dos tokens ligados a fichas).
 import { buscarFicha, ErroApi, q, rest, rpc, type FichaRow } from './servidor'
 import { carregarSistema } from './sistemasServidor'
@@ -8,10 +9,11 @@ import { aoCair, aoLevantar, danoCaido, lerMorte, lerRegraMorte, type RegraMorte
 import type { Sistema } from '../sistemas/tipos'
 
 export type TokenCombate = { id: string; cena_id: string; ficha_id: string | null; /** Cópia de uma ficha (vida própria no token). */ ficha_modelo?: string | null; dono_id: string | null; nome: string; x: number; y: number; hp_atual: number | null; hp_max: number | null }
-export type RegrasCombate = { acerto: 'automatico' | 'mestre'; morte: RegraMorte }
+export type RegrasCombate = { acerto: 'automatico' | 'mestre'; morte: RegraMorte; /** v0.38.2: quem pode desenhar e pôr áreas de efeito. */ permissoes: PermissoesMesa }
 export const lerRegrasCombate = (v: unknown): RegrasCombate => ({
   acerto: (v as { acerto?: unknown })?.acerto === 'automatico' ? 'automatico' : 'mestre',
   morte: lerRegraMorte((v as { morte?: unknown })?.morte),
+  permissoes: lerPermissoesMesa((v as { permissoes?: unknown })?.permissoes),
 })
 
 export async function tokenCombate(cid: string, id: unknown): Promise<TokenCombate> {

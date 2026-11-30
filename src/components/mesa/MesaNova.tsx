@@ -10,6 +10,9 @@ import { api, ErroNuvem } from '@/lib/nuvem/cliente'
 import { condicoesDisponiveis, emojiCondicao, nomeCondicao } from '@/lib/condicoes'
 import type { Camada } from '@/lib/nuvem/mesa'
 import { podeMoverToken } from '@/lib/nuvem/mesa'
+import { pode, type PermissoesMesa } from '@/lib/mesa/permissoesMesa'
+import { aplicarVisual, limparVisual } from '@/lib/visual'
+import { corPadraoCursor, criarLojaCursores, CORES_CURSOR } from '@/lib/mesa/cursores'
 import MapaMesa, { type CursorRemoto, type ModoMesa, type Ping, type PreviaArea, type ReguaRemota, type TokenMapa } from './MapaMesa'
 import { caminhoLivre, FORMAS_PAREDE, lerParedes, TIPOS_PAREDE, type FormaParede, type TipoParede } from '@/lib/mesa/paredes'
 import { normalizarVisao, type VisaoToken } from '@/lib/mesa/visao'
@@ -17,7 +20,7 @@ import { CORES_AREA, FORMAS_AREA, lerAreasEfeito, tokensNaArea, type AreaEfeito,
 import RolagemCentral, { type RolagemCentralHandle } from '@/components/dados/RolagemCentral'
 import PainelCampanha from './PainelCampanha'
 import PainelMusica from './PainelMusica'
-import { lerPreferencias, movimentoReduzido } from '@/lib/preferencias'
+import { lerPreferencias, movimentoReduzido, mesaLeve, mudarPreferencias, usePreferencias } from '@/lib/preferencias'
 import { MotionConfig, motion } from 'motion/react'
 import { useMesaDeSom } from './useMesaDeSom'
 import PainelSom from './PainelSom'
@@ -38,7 +41,7 @@ import AnimacaoAssim from '@/components/fichas/AnimacaoAssim'
 import { iconeNivel, nomeNivel, type NivelForma } from '@/lib/sistemas/extrasFicha'
 import { resultadoAssim, type DadoAssim } from '@/lib/sistemas/assimilacao'
 import { marcaAssim } from '@/components/dados/RolagemAssim'
-import { DecisoesMestre, DefesasPendentes, ConfigCombate, DescansoGrupo, JanelaAtaque, PainelFichas, PainelMorte, chaveFonte, useFichasMesa, type DadosAtaque, type EstadoAtaque, type Morte } from './Combate'
+import { DecisoesMestre, DefesasPendentes, ConfigCombate, PermissoesDaMesa, DescansoGrupo, JanelaAtaque, PainelFichas, PainelMorte, chaveFonte, useFichasMesa, type DadosAtaque, type EstadoAtaque, type Morte } from './Combate'
 import NaTela from '@/components/NaTela'
 import FichaNaMesa from './FichaNaMesa'
 import { DanoEmVarios, PainelIniciativa } from './Iniciativa'
@@ -51,8 +54,8 @@ type Iniciativa = { id: string; nome: string; valor: number; tokenId?: string | 
 export type Estado = {
   campanha: { id: string; nome: string; sistema?: string; meuPapel: string }; mesa: { iniciativa: Iniciativa[]; turno: number; rodada: number }
   cenas: Cena[]; cenaAtiva: Cena | null; tokens: Token[]; desenhos: { id: string; cor: string; pontos: number[] }[]; eventos: Evento[]
-  membros: { aventureiro_id: string; papel: string; aventureiro: { apelido: string; moldura?: string | null; dado?: string | null } | null }[]; fichas: { id: string; nome: string; dono_id: string; npc: boolean }[]; eu: string
-  musica?: EstadoMusica; agora?: string; sessao?: { aberta: boolean; aberta_em: string | null }; combate?: { acerto: 'automatico' | 'mestre'; morte?: 'desligado' | 'testes' | 'desesperadas' }
+  membros: { aventureiro_id: string; papel: string; aventureiro: { apelido: string; moldura?: string | null; dado?: string | null; cursor?: string | null } | null }[]; fichas: { id: string; nome: string; dono_id: string; npc: boolean }[]; eu: string
+  musica?: EstadoMusica; agora?: string; sessao?: { aberta: boolean; aberta_em: string | null }; combate?: { acerto: 'automatico' | 'mestre'; morte?: 'desligado' | 'testes' | 'desesperadas'; permissoes?: PermissoesMesa }
 }
 export type Acao = (b: Record<string, unknown>) => Promise<Record<string, unknown>>
 
@@ -98,7 +101,8 @@ export default function MesaNova({ campanhaId }: { campanhaId: string }) {
   const [mais, setMais] = useState(false)
   const ultimaParte = useRef<Record<string, string>>({})
   const [pings, setPings] = useState<Ping[]>([])
-  const [cursores, setCursores] = useState<CursorRemoto[]>([])
+  // v0.38.2: mouses dos outros fora do estado da mesa (cada pacote não redesenha a mesa inteira).
+  const [cursores] = useState(criarLojaCursores)
   const [online, setOnline] = useState<string[]>([])
   const [tempoReal, setTempoReal] = useState(false)
   const [tokenAberto, setTokenAberto] = useState<string | null>(null)
@@ -106,9 +110,20 @@ export default function MesaNova({ campanhaId }: { campanhaId: string }) {
   const [avisoSessao, setAvisoSessao] = useState(true)
   const [camadaSel, setCamadaSel] = useState<string | null>(null)
   const [som, setSom] = useState(() => lerPreferencias().somDados)
+  // v0.38.1: Mesa leve (sem dados 3D, confetes, vidro desfocado e molduras animadas). Liga sozinha em aparelhos simples.
+  const leve = mesaLeve(usePreferencias())
+  useEffect(() => {
+    if (!leve) return
+    const h = document.documentElement, antes = h.dataset.efeitos
+    h.dataset.efeitos = 'leves'; h.dataset.mesaLeve = '1'
+    return () => { if (antes === undefined) delete h.dataset.efeitos; else h.dataset.efeitos = antes; delete h.dataset.mesaLeve }
+  }, [leve])
   const [historico, setHistorico] = useState(false)
   /** Ficha aberta dentro da mesa (v0.33.8). */
   const [fichaAberta, setFichaAberta] = useState<string | null>(null)
+  // v0.38.1: com a ficha aberta, as rolagens dos outros aparecem pequenas no canto (sem escurecer nem travar a tela).
+  const fichaAbertaRef = useRef(false)
+  useEffect(() => { fichaAbertaRef.current = !!fichaAberta }, [fichaAberta])
   const [desvio, setDesvio] = useState(0)
   const [fechada, setFechada] = useState(false)
   // Mudanças que aparecem na hora (antes do servidor confirmar): posições de tokens e traços de desenho.
@@ -121,6 +136,7 @@ export default function MesaNova({ campanhaId }: { campanhaId: string }) {
   const fecharAssim = useCallback(() => setAnimacaoAssim(null), [])
   const ultimoEvento = useRef(0)
   const esperandoDefesa = useRef(new Set<number>())
+  const ultimaResposta = useRef('')
   // v0.37.1: estilo de dados de cada participante (a rolagem aparece com os dados de quem rolou).
   const dadoDe = useRef<Record<string, string | null>>({})
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -128,18 +144,19 @@ export default function MesaNova({ campanhaId }: { campanhaId: string }) {
   /** Mostra a rolagem no meio da tela: dados 3D + cartão com o total e cada dado. */
   const destacar = useCallback((ev: Evento) => {
     if (!ev.expressao || !ev.resultados) return
+    const discreto = fichaAbertaRef.current
     const marca = marcaAssim(ev.dados)
-    if (marca) {
+    if (marca && !discreto) {
       const r = resultadoAssim(ev.expressao, ev.resultados, marca.manter)
       if (r.dados.length) setAnimacaoAssim(r.dados)
       return
     }
     const a = ev.tipo === 'ataque' ? ev.dados : null
     const dado = (ev.autor_id && dadoDe.current[ev.autor_id]) || 'ametista'
-    dados.current?.mostrar({ dado, rotulo: a ? `⚔️ ${a.arma} → ${a.alvo.nome}` : ev.texto, quem: ev.personagem || ev.autor?.apelido, expressao: ev.expressao, resultados: ev.resultados, total: ev.total ?? 0,
+    dados.current?.mostrar({ discreto, dado, rotulo: a ? `⚔️ ${a.arma} → ${a.alvo.nome}` : ev.texto, quem: ev.personagem || ev.autor?.apelido, expressao: ev.expressao, resultados: ev.resultados, total: ev.total ?? 0,
       privada: ev.visibilidade !== 'publica', nota: a ? (a.status === 'defesa' ? `🛡️ Esperando a defesa de ${a.alvo.nome}` : a.duelo?.defesa ? `${a.duelo.defesa.nome}: ${a.duelo.defesa.total} · ${a.duelo.desfecho === 'acerta' ? '✅ Acertou!' : a.duelo.desfecho === 'empate' ? '🤝 Empate: metade do dano' : a.duelo.desfecho === 'revida' ? '🔁 Lutou de volta e venceu' : '🛡️ Defendeu'}` : a.acerto ? `✅ Acertou!${a.comparar === 'maior_igual' ? ` (Defesa ${a.defesa})` : ''}` : `❌ Errou${a.comparar === 'maior_igual' ? ` (Defesa ${a.defesa})` : ''}`) : null })
     // Acertou: depois do cartão do ataque, rola o dano no meio da tela.
-    if ((a?.acerto || a?.duelo?.desfecho === 'revida') && a.dano) setTimeout(() => dados.current?.mostrar({ dado, rotulo: `💥 Dano em ${(a.danoEm ?? a.alvo).nome}`, quem: ev.personagem, expressao: a.dano!.expressao, resultados: a.dano!.resultados, total: a.dano!.total,
+    if ((a?.acerto || a?.duelo?.desfecho === 'revida') && a.dano) setTimeout(() => dados.current?.mostrar({ discreto: fichaAbertaRef.current, dado, rotulo: `💥 Dano em ${(a.danoEm ?? a.alvo).nome}`, quem: ev.personagem, expressao: a.dano!.expressao, resultados: a.dano!.resultados, total: a.dano!.total,
       nota: a.status === 'pendente' ? '⏳ O mestre vai confirmar' : a.vida?.depois !== null && a.vida?.depois !== undefined ? `❤️ ${a.alvo.nome}: ${a.vida.depois}${a.vida.max ? '/' + a.vida.max : ''}` : null }), 5200)
   }, [])
 
@@ -160,14 +177,17 @@ export default function MesaNova({ campanhaId }: { campanhaId: string }) {
       if (ult && !ultimoEvento.current) setVistoChat(ult.id)
       if (ult) ultimoEvento.current = Math.max(ultimoEvento.current, ult.id)
       if (novo.agora) setDesvio(Date.parse(novo.agora) - Date.now())
-      setE(novo); setErro(''); setFechada(false)
+      // v0.38.1: resposta igual à anterior (fora o relógio) não redesenha a mesa inteira.
+      const assinatura = JSON.stringify({ ...novo, agora: null })
+      if (assinatura !== ultimaResposta.current) { ultimaResposta.current = assinatura; setE(novo) }
+      setErro(''); setFechada(false)
       // O que o servidor já confirmou deixa de ser "pendente" (e o que ficou velho demais também).
       const agora = Date.now()
       setPosicoes(m => limpar(m, (id, v) => v.ate > agora && !novo.tokens.some(t => t.id === id && t.x === v.x && t.y === v.y)))
       setTracos(m => limpar(m, (id, v) => v.ate > agora && !novo.desenhos.some(d => d.id === id)))
     } catch (er) {
       // Sessão fechada pelo mestre: ninguém (além do mestre) fica na mesa.
-      if (er instanceof ErroNuvem && er.status === 423) { setFechada(true); setE(null); ultimoEvento.current = 0; return }
+      if (er instanceof ErroNuvem && er.status === 423) { setFechada(true); setE(null); ultimoEvento.current = 0; ultimaResposta.current = ''; return }
       setErro(msg(er))
     }
   }, [campanhaId, destacar])
@@ -193,7 +213,10 @@ export default function MesaNova({ campanhaId }: { campanhaId: string }) {
     const ch = supa.channel('prg-mesa-' + campanhaId, { config: { broadcast: { self: false }, presence: { key: e.eu } } })
     ch.on('broadcast', { event: 'mudou' }, () => recarregarEmBreve())
       .on('broadcast', { event: 'ping' }, ({ payload }) => { const p = payload as Ping; setPings(x => [...x, p]); setTimeout(() => setPings(x => x.filter(y => y.id !== p.id)), 2500) })
-      .on('broadcast', { event: 'cursor' }, ({ payload }) => { const c = payload as CursorRemoto; setCursores(x => [...x.filter(y => y.id !== c.id), c]) })
+      .on('broadcast', { event: 'cursor' }, ({ payload }) => {
+        const c = payload as Partial<CursorRemoto>
+        if (typeof c.id === 'string' && typeof c.x === 'number' && typeof c.y === 'number' && Number.isFinite(c.x) && Number.isFinite(c.y)) cursores.atualizar({ id: c.id, nome: typeof c.nome === 'string' ? c.nome.slice(0, 40) : '?', x: c.x, y: c.y })
+      })
       // Ao vivo: token sendo arrastado/solto e traço sendo desenhado por outra pessoa.
       .on('broadcast', { event: 'token' }, ({ payload }) => {
         const t = payload as { id?: unknown; x?: unknown; y?: unknown }
@@ -227,7 +250,7 @@ export default function MesaNova({ campanhaId }: { campanhaId: string }) {
       .subscribe(status => { setTempoReal(status === 'SUBSCRIBED'); if (status === 'SUBSCRIBED') void ch.track({ em: Date.now() }) })
     canal.current = ch
     return () => { void supa.removeChannel(ch); canal.current = null }
-  }, [e?.eu, campanhaId, recarregarEmBreve])
+  }, [e?.eu, campanhaId, recarregarEmBreve, cursores])
 
   const acao: Acao = useCallback(async (body) => {
     try {
@@ -260,7 +283,9 @@ export default function MesaNova({ campanhaId }: { campanhaId: string }) {
   }, [e, tracos])
 
   // Fichas da campanha (aba Fichas e ataques): recarrega quando a mesa muda de tokens/eventos.
-  const { fichas: fichasMesa, carregar: carregarFichas } = useFichasMesa(campanhaId, e ? `${e.tokens.length}:${e.eventos.at(-1)?.id ?? 0}` : 0)
+  // v0.38.1: as fichas da mesa só recarregam quando algo de combate muda (tokens, vida, ataques, descanso), não a cada mensagem do chat.
+  const chaveFichas = e ? `${e.tokens.map(t => `${t.id}:${t.hp_atual ?? ''}`).join()}|${e.eventos.filter(x => x.tipo === 'ataque' || x.tipo === 'sistema').at(-1)?.id ?? 0}${e.eventos.filter(x => x.tipo === 'ataque').map(x => x.dados?.status ?? '').join('')}` : 0
+  const { fichas: fichasMesa, carregar: carregarFichas } = useFichasMesa(campanhaId, chaveFichas)
 
   // Quando chega a vez de um token meu, avisa (uma vez por turno).
   const avisoVez = useRef('')
@@ -279,7 +304,8 @@ export default function MesaNova({ campanhaId }: { campanhaId: string }) {
     const ouvir = (ev: MessageEvent) => {
       const m = ev.data as { prg?: string; tipo?: string; evento?: Evento }
       if (ev.origin !== window.location.origin || m?.prg !== 'ficha') return
-      if (m.tipo === 'rolagem' && m.evento) { destacar(m.evento); avisarMudanca() }
+      // A própria ficha (aberta aqui dentro) já mostra a rolagem dela: a mesa não repete por cima.
+      if (m.tipo === 'rolagem' && m.evento) avisarMudanca()
       if (m.tipo === 'salvo') { salvouEm.current = Date.now(); avisarMudanca(); void carregarFichas() }
     }
     window.addEventListener('message', ouvir)
@@ -296,6 +322,30 @@ export default function MesaNova({ campanhaId }: { campanhaId: string }) {
   }, [vidaAberta])
 
   const nomes = useMemo(() => Object.fromEntries((e?.membros ?? []).map(m => [m.aventureiro_id, m.aventureiro?.apelido ?? '?'])), [e?.membros])
+  // v0.38.2: cor do mouse de cada um (a escolhida no perfil ou uma cor fixa por pessoa).
+  const coresCursor = useMemo(() => Object.fromEntries((e?.membros ?? []).map(m => [m.aventureiro_id, m.aventureiro?.cursor ?? corPadraoCursor(m.aventureiro_id)])), [e?.membros])
+  // Mouse ao vivo: até 20 envios por segundo e sempre o último ponto (antes, parar de mexer podia deixar o mouse no lugar errado).
+  const cursorPendente = useRef<{ x: number; y: number } | null>(null), cursorTimer = useRef<ReturnType<typeof setTimeout> | null>(null), cursorUltimo = useRef(0)
+  const enviarCursor = useCallback((x: number, y: number) => {
+    cursorPendente.current = { x: Math.round(x), y: Math.round(y) }
+    const mandar = () => { cursorTimer.current = null; const c = cursorPendente.current; if (!c || !e?.eu) return; cursorPendente.current = null; cursorUltimo.current = Date.now()
+      void canal.current?.send({ type: 'broadcast', event: 'cursor', payload: { id: e.eu, nome: nomes[e.eu] ?? '', x: c.x, y: c.y } }) }
+    const espera = 50 - (Date.now() - cursorUltimo.current)
+    if (espera <= 0) mandar(); else if (!cursorTimer.current) cursorTimer.current = setTimeout(mandar, espera)
+  }, [e?.eu, nomes])
+  const [corAberta, setCorAberta] = useState(false)
+  async function escolherCorCursor(cor: string) {
+    if (!e) return
+    setCorAberta(false)
+    try {
+      // Parte do visual atual do servidor (não da cópia local, que pode estar velha), para não apagar o resto da aparência.
+      const lista = await fetch('/api/aventureiros', { cache: 'no-store' }).then(r => r.json()) as { perfis?: { id: string; visual?: unknown }[] }
+      const v = { ...limparVisual(lista.perfis?.find(x => x.id === e.eu)?.visual), cursor: cor }
+      const r = await fetch('/api/aventureiros/' + e.eu, { method: 'PATCH', headers: { 'Content-Type': 'application/json', 'x-prg-aventureiro': e.eu }, body: JSON.stringify({ visual: v }) })
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).erro || 'Não foi possível mudar a cor.')
+      aplicarVisual(e.eu, v); avisarMudanca(); toast.success('Cor do seu mouse trocada.')
+    } catch (er) { toast.error(msg(er)) }
+  }
   useEffect(() => { dadoDe.current = Object.fromEntries((e?.membros ?? []).map(m => [m.aventureiro_id, m.aventureiro?.dado ?? null])) }, [e?.membros])
   // Mensagens novas enquanto o chat está recolhido (o que já estava na mesa ao entrar não conta).
   const ultimoId = e?.eventos.at(-1)?.id ?? 0
@@ -353,6 +403,9 @@ export default function MesaNova({ campanhaId }: { campanhaId: string }) {
     aoVivo('traco:' + id, 0, 'traco', { id, cor, pontos }, true)
     void acao({ acao: 'desenho', cenaId: cena.id, id, cor, pontos }).catch(() => setTracos(m => limpar(m, k => k !== id)))
   }
+  // v0.38.2: desenhar e áreas de efeito só com a liberação do mestre.
+  const podeDesenhar = pode(e.combate?.permissoes?.desenhar, e.eu, admin) && !espectador, podeAreas = pode(e.combate?.permissoes?.areas, e.eu, admin) && !espectador
+  if ((modo === 'desenhar' && !podeDesenhar) || (modo === 'area-efeito' && !podeAreas)) setModo('mover')
   const ferramentas: { id: ModoMesa; icone: typeof Hand; nome: string; so?: boolean; fog?: boolean }[] = [
     { id: 'mover', icone: Hand, nome: 'Mover / arrastar' }, { id: 'regua', icone: Ruler, nome: 'Régua: arraste para medir a distância' }, { id: 'ping', icone: MapPin, nome: 'Marcar: toque para chamar a atenção de todos' }, { id: 'desenhar', icone: Pencil, nome: 'Desenhar no mapa (todos veem)' },
     { id: 'area-efeito', icone: Flame, nome: 'Área de efeito: escolha a forma e o tamanho, toque no ponto e arraste para mirar' },
@@ -376,7 +429,7 @@ export default function MesaNova({ campanhaId }: { campanhaId: string }) {
     ...(admin ? [{ id: 'mestre', icone: Crown, nome: 'Mestre', partes: [
       { id: 'mestre', icone: MapaIcone, nome: 'Cenas e mapa', ajuda: 'Troque a cena que está na mesa, crie cenas novas e monte o mapa (tamanho e imagens).' },
       { id: 'visao', icone: CloudFog, nome: 'Névoa e luz', ajuda: 'O que os jogadores veem: névoa, visão dos personagens, escuridão e travar os tokens.' },
-      { id: 'regras', icone: Settings2, nome: 'Combate e descanso', ajuda: 'Como o dano entra, a regra de vida 0 e o descanso do grupo.' },
+      { id: 'regras', icone: Settings2, nome: 'Combate e descanso', ajuda: 'Quem pode desenhar e pôr áreas de efeito, como o dano entra, a regra de vida 0 e o descanso do grupo.' },
       { id: 'biblioteca', icone: Library, nome: 'Biblioteca', ajuda: 'Itens e poderes prontos para entregar com “🎁 Dar”.' },
       { id: 'tabelas', icone: Dices, nome: 'Tabelas', ajuda: 'Role na hora nomes, encontros, rumores e tesouros (para todos ou só para você).' },
     ] as Parte[] }] : []),
@@ -408,6 +461,18 @@ export default function MesaNova({ campanhaId }: { campanhaId: string }) {
       {admin && <button type="button" onClick={() => void alternarSessao()} aria-label={sessaoAberta ? 'Encerrar sessão' : 'Abrir sessão'} title={sessaoAberta ? 'Encerrar a sessão (todos saem da mesa)' : 'Abrir a sessão para o grupo entrar'}
         className={'shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold ' + (sessaoAberta ? 'bg-[#4b253a] text-red-100 hover:bg-[#5e2d48]' : 'bg-emerald-700 text-white hover:bg-emerald-600')}>
         {sessaoAberta ? <>⏹ Encerrar<span className="hidden sm:inline"> sessão</span></> : <>▶ Abrir<span className="hidden sm:inline"> sessão</span></>}</button>}
+      {!espectador && <div className="relative shrink-0">
+        <button type="button" onClick={() => setCorAberta(a => !a)} aria-expanded={corAberta} aria-label="Cor do meu mouse" title="Cor do seu mouse (os outros veem)" data-cor-mouse
+          className="flex items-center rounded-full bg-(--s-14121f) px-2 py-1 hover:bg-(--s-34294f)"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden><path d="M1 1 L15 7 L8 8.5 L6 15 Z" fill={coresCursor[e.eu]} stroke="#0b0a14" strokeWidth="1.2" /></svg></button>
+        {corAberta && <div className="absolute right-0 top-9 z-50 w-48 rounded-xl border border-(--a-4a3d63) bg-(--s-19172c) p-2 shadow-2xl" role="dialog" aria-label="Cor do seu mouse">
+          <p className="mb-1.5 text-[11px] text-(--a-c4b6d4)">Cor do seu mouse (todos veem)</p>
+          <div className="grid grid-cols-5 gap-1.5">{CORES_CURSOR.map(c => <button key={c} type="button" aria-label={'Cor ' + c} aria-pressed={coresCursor[e.eu] === c} onClick={() => void escolherCorCursor(c)}
+            className={'h-7 w-7 rounded-full border-2 ' + (coresCursor[e.eu] === c ? 'border-white' : 'border-transparent')} style={{ background: c }} />)}</div>
+        </div>}
+      </div>}
+      <button type="button" data-botao-mesa-leve aria-pressed={leve} onClick={() => { mudarPreferencias({ mesaLeve: !leve }); toast.success(leve ? 'Mesa completa: dados 3D e efeitos de volta.' : '⚡ Mesa leve: sem dados 3D, confetes e efeitos de vidro. Bom para aparelhos mais simples.') }}
+        title={leve ? 'Mesa leve ligada (toque para voltar aos dados 3D e efeitos)' : 'Deixar a mesa mais leve (sem dados 3D e efeitos)'} aria-label={leve ? 'Mesa leve ligada' : 'Ligar mesa leve'}
+        className={'shrink-0 rounded-full px-2 py-1 text-[11px] font-semibold ' + (leve ? 'bg-amber-500/90 text-black' : 'bg-(--s-14121f) text-(--a-cfc0df) hover:bg-(--s-34294f)')}>⚡<span className="hidden sm:inline"> Leve</span></button>
       <span className="flex shrink-0 items-center gap-1 rounded-full bg-(--s-14121f) px-2 py-1 text-[11px] text-(--a-cfc0df)" title={(tempoReal ? 'Tempo real ligado' : 'Atualizando a cada 4 s') + ' · online: ' + (online.map(id => nomes[id]).filter(Boolean).join(', ') || 'você')}>
         <span className={'h-2 w-2 rounded-full ' + (tempoReal ? 'bg-emerald-400' : 'bg-amber-400')} />{online.length || 1}<span className="hidden sm:inline"> online</span></span>
       {!espectador && e.fichas.length > 0 && <button type="button" onClick={() => setFichaAberta(f => f ? null : (e.fichas.find(x => x.dono_id === e.eu && !x.npc) ?? e.fichas[0]).id)} aria-pressed={!!fichaAberta}
@@ -436,7 +501,7 @@ export default function MesaNova({ campanhaId }: { campanhaId: string }) {
         {!espectador && <div className="pointer-events-none absolute bottom-2 left-2 z-20 flex max-w-[calc(100%-1rem)] flex-col items-start gap-1">
         {cena && <p className="pointer-events-none rounded-md bg-(--s-19172c)/90 px-2 py-0.5 text-[11px] text-(--a-cfc0df)">{ferramentas.find(f => f.id === modo)?.nome}{modo === 'mover' ? ' · toque no token para ver vida e atacar' : ''}</p>}
         <div className="pointer-events-auto flex max-w-full flex-wrap items-center gap-1 rounded-xl border border-(--a-373251) bg-(--s-19172c)/95 p-1 shadow-lg">
-          {ferramentas.filter(f => !f.so || admin).filter(f => !f.fog || cena?.fog_ativo).map(f => <button key={f.id} type="button" title={f.nome} aria-label={f.nome} aria-pressed={modo === f.id} onClick={() => setModo(f.id)}
+          {ferramentas.filter(f => !f.so || admin).filter(f => !f.fog || cena?.fog_ativo).filter(f => (f.id !== 'desenhar' || podeDesenhar) && (f.id !== 'area-efeito' || podeAreas)).map(f => <button key={f.id} type="button" title={f.nome} aria-label={f.nome} aria-pressed={modo === f.id} onClick={() => setModo(f.id)}
             className={'rounded-lg p-2 ' + (modo === f.id ? 'bg-(--a-7654bb)' : 'hover:bg-(--s-34294f)')}><f.icone size={18} /></button>)}
           {(modo === 'revelar' || modo === 'esconder' || modo === 'area-revelar' || modo === 'area-esconder' || modo === 'nevoa-area') && cena && <>
             <button type="button" className={btn} onClick={() => void acao({ acao: 'cena_editar', cenaId: cena.id, nevoa_tudo: true }).catch(() => {})}><Eye size={14} /> Revelar tudo</button>
@@ -476,7 +541,7 @@ export default function MesaNova({ campanhaId }: { campanhaId: string }) {
           fogAreas={cena.fog_areas ?? []} escuridao={cena.escuridao ?? 0} luzRevela={cena.luz_revela_nevoa !== false}
           onCriarAreaNevoa={r => { const n = (cena.fog_areas ?? []).length + 1; void acao({ acao: 'cena_editar', cenaId: cena.id, fog_areas: [...(cena.fog_areas ?? []), { id: crypto.randomUUID(), nome: 'Área ' + n, ...r, revelada: false }] }).then(() => toast.success(`Área ${n} com névoa. Toque nela (nesta ferramenta) para revelar.`)).catch(() => {}) }}
           onTocarAreaNevoa={id => void acao({ acao: 'cena_editar', cenaId: cena.id, fog_areas: (cena.fog_areas ?? []).map(a => a.id === id ? { ...a, revelada: !a.revelada } : a) }).catch(() => {})}
-          tokens={tokensMapa} desenhos={desenhosMapa} cursores={cursores} pings={pings} admin={admin} modo={modo} cor={cor} pincel={pincel}
+          tokens={tokensMapa} desenhos={desenhosMapa} cursores={cursores} coresCursor={coresCursor} pings={pings} admin={admin} modo={modo} cor={cor} pincel={pincel}
           camadaSel={camadaSel} onSelecionarCamada={setCamadaSel}
           onAlterarCamada={c => { setE(s => s && s.cenaAtiva ? { ...s, cenaAtiva: { ...s.cenaAtiva, camadas: s.cenaAtiva.camadas.map(x => x.id === c.id ? c : x) } } : s); void salvarCamadas(cena.camadas.map(x => x.id === c.id ? c : x)) }}
           onMoverToken={moverToken}
@@ -499,7 +564,7 @@ export default function MesaNova({ campanhaId }: { campanhaId: string }) {
           onPorta={espectador ? undefined : id => { const w = paredesCena.find(x => x.id === id); void acao({ acao: 'porta', cenaId: cena.id, id }).then(() => toast(w?.aberta ? '🚪 Porta fechada.' : '🚪 Porta aberta.')).catch(() => {}) }}
           onArrastando={(id, x, y) => aoVivo('token:' + id, 60, 'token', { id, x, y })}
           onTracando={(id, pontos) => aoVivo('traco:' + id, 120, 'traco', { id, cor, pontos })}
-          onCursor={(x, y) => aoVivo('cursor', 90, 'cursor', { id: e.eu, nome: nomes[e.eu] ?? '', x, y })} />
+          onCursor={(x, y) => enviarCursor(x, y)} />
           : <div className="flex h-full items-center justify-center p-6 text-center text-(--a-b4aeca)">{admin ? 'Crie uma cena em "Mestre → Cenas e mapa" para começar.' : 'O mestre ainda não abriu nenhuma cena.'}</div>}
 
         {(pendentes.length > 0 || defesas.length > 0 || areasCena.length > 0) && <div className="absolute right-2 top-2 z-30 flex max-h-[calc(100%-5rem)] flex-col items-end gap-2">
@@ -540,7 +605,7 @@ export default function MesaNova({ campanhaId }: { campanhaId: string }) {
             <span className="text-2xl" aria-hidden>🧰</span><span className="min-w-0 flex-1"><strong className="block text-white">Ferramentas do mestre (D&D 2024)</strong><span className="text-xs text-(--a-cfc0df)">Encontro pelo XP do grupo, CDs, XP e níveis, condições e conferir fichas.</span></span><span aria-hidden>→</span></a>}
           {parteAtual.id === 'mestre' && admin && <PainelMestre parte="cenas" e={e} acao={acao} campanhaId={campanhaId} setModo={setModo} />}
           {parteAtual.id === 'visao' && admin && <PainelMestre parte="visao" e={e} acao={acao} campanhaId={campanhaId} setModo={setModo} />}
-          {parteAtual.id === 'regras' && admin && <><ConfigCombate acerto={e.combate?.acerto ?? 'mestre'} morte={e.combate?.morte ?? 'testes'} acao={acao} /><div className="h-3" /><DescansoGrupo acao={acao} carregar={() => void carregarFichas()} /></>}
+          {parteAtual.id === 'regras' && admin && <><PermissoesDaMesa permissoes={e.combate?.permissoes} jogadores={e.membros.filter(m => m.papel === 'jogador').map(m => ({ id: m.aventureiro_id, nome: m.aventureiro?.apelido ?? '?' }))} acao={acao} /><div className="h-3" /><ConfigCombate acerto={e.combate?.acerto ?? 'mestre'} morte={e.combate?.morte ?? 'testes'} acao={acao} /><div className="h-3" /><DescansoGrupo acao={acao} carregar={() => void carregarFichas()} /></>}
         </motion.div>
       </motion.aside>}
 

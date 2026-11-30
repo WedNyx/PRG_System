@@ -11,6 +11,7 @@ import { lerRaridade } from '@/lib/itensArte'
 import RolagemAssim from '@/components/dados/RolagemAssim'
 import NaTela from '@/components/NaTela'
 import type { Duelo } from '@/lib/nuvem/dueloGraus'
+import { PERMISSOES, type PermissaoMesa, type PermissoesMesa } from '@/lib/mesa/permissoesMesa'
 
 export type FichaMesa = { id: string; nome: string; sistema: string; dono_id: string; dono: string | null; npc: boolean; oculta: boolean; retrato: string | null; combate: ResumoCombate | null }
 export type DadosAtaque = {
@@ -239,6 +240,28 @@ export function DefesasPendentes({ pendentes, acao }: { pendentes: { id: number;
         <span><strong>{o.icone ?? '🛡️'} {o.nome}</strong><span className="block text-[11px] text-sky-200/80">{o.rotulo}{o.revidar ? ' · quem tirar mais causa o dano' : ''}</span></span><span className="font-mono">{o.expressao}</span></button>)}</div>
       <p className="mt-1 text-[11px] text-sky-200/70">Empate: o golpe entra com metade do dano.</p>
     </li>)}</ul>
+  </section>
+}
+
+/**
+ * Permissões da mesa (v0.38.2): o mestre libera desenhar e áreas de efeito para todos os jogadores ou só para alguns.
+ * Sem liberação, só o mestre (e o co-mestre) usa essas ferramentas.
+ */
+export function PermissoesDaMesa({ permissoes, jogadores, acao }: { permissoes?: PermissoesMesa; jogadores: { id: string; nome: string }[]; acao: Acao }) {
+  const atual: PermissoesMesa = { desenhar: permissoes?.desenhar ?? {}, areas: permissoes?.areas ?? {} }
+  const salvar = (id: keyof PermissoesMesa, p: PermissaoMesa) => void acao({ acao: 'combate_config', permissoes: { ...atual, [id]: p } }).catch(() => {})
+  return <section className="rounded-xl border border-(--a-3d3152) bg-(--s-1e1a30) p-3" data-permissoes-mesa>
+    <h3 className="font-semibold">🔐 O que os jogadores podem fazer</h3>
+    <p className="mt-1 text-xs text-(--a-b4aeca)">Sem liberar, só você (e o co-mestre) usa estas ferramentas.</p>
+    <div className="mt-2 space-y-3">{PERMISSOES.map(x => { const p = atual[x.id], lista = p.jogadores ?? []
+      return <div key={x.id} className="rounded-lg border border-(--a-3d3152) p-2" data-permissao={x.id}>
+        <p className="text-sm font-semibold">{x.icone} {x.nome}</p><p className="text-xs text-(--a-c4b6d4)">{x.dica}</p>
+        <label className="mt-2 flex items-center gap-2 text-sm"><input type="checkbox" checked={!!p.todos} onChange={ev => salvar(x.id, ev.target.checked ? { todos: true } : {})} className="accent-(--a-b99bff)" /> Todos os jogadores</label>
+        {!p.todos && jogadores.length > 0 && <div className="mt-1 flex flex-wrap gap-1.5">{jogadores.map(j => { const on = lista.includes(j.id)
+          return <button key={j.id} type="button" aria-pressed={on} onClick={() => salvar(x.id, { jogadores: on ? lista.filter(i => i !== j.id) : [...lista, j.id] })}
+            className={'rounded-full border px-2.5 py-1 text-xs ' + (on ? 'border-(--a-b99bff) bg-(--s-3b2b57) text-white' : 'border-(--a-4a3d63) text-(--a-c4b6d4)')}>{on ? '✓ ' : ''}{j.nome}</button> })}</div>}
+        {!p.todos && !lista.length && <p className="mt-1 text-[11px] text-amber-200/90">Ninguém liberado ainda.</p>}
+      </div> })}</div>
   </section>
 }
 

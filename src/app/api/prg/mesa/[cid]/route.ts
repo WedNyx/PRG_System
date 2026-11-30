@@ -13,6 +13,8 @@ import { filtroResultado, resumirRolagens, type EventoResumo } from '@/lib/histo
 import { gruposDaExpressao, resultadoAssim } from '@/lib/sistemas/assimilacao'
 import { acertou, ALCANCE_CORPO, criticoBlades, distancia, gastarCusto, ordenarIniciativa, regraDeAtaque, regraDeIniciativa, rolarDano, resumoCombate, type EntradaOrdem } from '@/lib/sistemas/combate'
 import { carregarSistema } from '@/lib/nuvem/sistemasServidor'
+import { ataquePara } from '@/lib/sistemas/combateGraus'
+import { opcoesDeDefesa, resolverDuelo, rolarAtaque, textoDuelo, type Duelo } from '@/lib/nuvem/dueloGraus'
 import { adiarNaOrdem, entrarNaOrdem, moverNaOrdem, moverPara, mudarValor, sairDaOrdem } from '@/lib/sistemas/ordemCombate'
 import { ehV8 } from '@/lib/nuvem/categorias'
 import { lerAreasEfeito, MAX_AREAS_POR_CENA, normalizarAreaEfeito } from '@/lib/mesa/areasEfeito'
@@ -685,6 +687,39 @@ export const POST = rota<Ctx>(async (req, { params }) => {
         const rec = fa.r.recursos.find(r => r.id === opcao.recurso)
         if (!(await mudarFicha(fa.f.id, d => gastarCusto(d, opcao.recurso!, opcao.custo!)))) throw new ErroApi(400, `Sem ${rec?.nome ?? 'recurso'} suficiente (precisa de ${opcao.custo}).`)
       }
+      // v0.38.0: graus de dado com ataques do autor (ex.: N.O.V.A): o ataque sai rolado pelo tipo (curta/longa distância)
+      // e o alvo se defende com a ficha dele (aguentar, desviar ou lutar de volta).
+      const modo = fa?.s.rolagem === 'graus' && b.modo !== undefined ? ataquePara(fa.s.combateGraus, b.modo, alcance) : null
+      if (fa && modo) {
+        const atq = rolarAtaque(modo, fa); if (!atq) throw new ErroApi(400, 'A ficha não tem os dados deste ataque.')
+        const fal = await fichaDeCombate(fichaDasRegras(al))
+        const arma = opcao?.nome ?? 'Ataque'
+        const duelo: Duelo = { modo: modo.nome, ataque: atq, danoExpr }
+        const comum = { atacante: { id: at.id, nome: at.nome }, alvo: { id: al.id, nome: al.nome }, arma, comparar: 'duelo', distancia: dist }
+        const opcoes = fal && fal.s.id === fa.s.id ? opcoesDeDefesa(modo, fal) : []
+        let dados: Record<string, unknown>, texto: string
+        if (opcoes.length > 1) {
+          // Mais de uma defesa: o alvo (ou o mestre) escolhe no aviso da mesa.
+          dados = { ...comum, defesa: 0, acerto: false, dano: null, status: 'defesa', aplicado: 0, vida: null, duelo: { ...duelo, opcoes } }
+          texto = textoDuelo(at.nome, al.nome, arma, duelo)
+        } else if (opcoes.length === 1) {
+          const r = await resolverDuelo({ cid, eu, automatico: regras.acerto === 'automatico', duelo, opcao: opcoes[0], at, al, fal })
+          dados = { ...comum, defesa: r.defesa, acerto: r.acerto, dano: r.dano, status: r.status, aplicado: r.aplicado, vida: r.vida ? { depois: r.vida.depois, max: r.vida.max } : null, duelo: r.duelo, ...(r.quem.id !== al.id ? { danoEm: { id: r.quem.id, nome: r.quem.nome } } : {}) }
+          texto = textoDuelo(at.nome, al.nome, arma, r.duelo, r)
+        } else {
+          // Alvo sem ficha deste sistema: compara com a Defesa (da ficha, a informada pelo mestre ou 10).
+          const defesa = fal?.r.defesa?.valor ?? (admin ? inteiro(b.defesa, 0, 100) : null) ?? 10
+          const hit = atq.total >= defesa, dano = hit ? rolarDano(danoExpr, fa.s) : null
+          const status: 'errou' | 'pendente' | 'aplicado' = hit ? (regras.acerto === 'automatico' ? 'aplicado' : 'pendente') : 'errou'
+          const vida = status === 'aplicado' && dano ? await danoComMorte(cid, eu, al, dano.total) : null
+          dados = { ...comum, comparar: 'maior_igual', defesa, acerto: hit, dano: dano ? { expressao: dano.expressao, resultados: dano.resultados.slice(0, 60), total: dano.total } : null, status, aplicado: status === 'aplicado' ? dano?.total ?? 0 : 0, vida: vida ? { depois: vida.depois, max: vida.max } : null, duelo }
+          texto = `⚔️ ${at.nome} atacou ${al.nome} (${modo.nome}, ${arma}): ${atq.total} contra Defesa ${defesa} → ` + (!hit ? 'errou.' : `acertou! ${dano?.total ?? 0} de dano${status === 'pendente' ? ' (aguardando o mestre)' : ''}.`)
+        }
+        const [ev] = await rest<unknown[]>(`prg_mesa_eventos?select=${EVENTO}`, { method: 'POST', prefer: 'return=representation', body: JSON.stringify({
+          campanha_id: cid, autor_id: eu, tipo: 'ataque', visibilidade: 'publica', personagem: at.nome.slice(0, 90), texto: texto.slice(0, 1000),
+          expressao: atq.expressao, resultados: atq.resultados, total: atq.total, dados }) })
+        return ok({ evento: ev }, 201)
+      }
       const regra = regraDeAtaque(fa?.s, bonus, teste?.dados, teste?.assim, teste?.graus)
       const rolagem = rolarExpressao(regra.expressao)!
       // Assimilação: mantém o melhor dado; o que vale são os Sucessos dele.
@@ -779,6 +814,31 @@ export const POST = rota<Ctx>(async (req, { params }) => {
       await rest('prg_mesa_eventos', { method: 'POST', body: JSON.stringify({ campanha_id: cid, autor_id: eu, tipo: 'sistema', visibilidade: 'publica', texto: '🏳️ Fim do combate.' }) }).catch(() => {})
       return ok({ ok: true })
     }
+    case 'ataque_defesa': {
+      // v0.38.0: o alvo (dono do token) ou o mestre escolhe a defesa de um ataque de graus de dado.
+      const id = Number(b.eventoId)
+      if (!Number.isInteger(id) || id <= 0) throw new ErroApi(400, 'Ataque inválido.')
+      const [ev] = await rest<{ id: number; dados: Record<string, unknown> | null }[]>(`prg_mesa_eventos?select=id,dados&id=eq.${id}&campanha_id=eq.${q(cid)}&tipo=eq.ataque`)
+      const d = ev?.dados
+      if (!d || d.status !== 'defesa') throw new ErroApi(409, 'Este ataque já foi resolvido.')
+      const at = await tokenCombate(cid, (d.atacante as { id: string }).id), al = await tokenCombate(cid, (d.alvo as { id: string }).id)
+      if (!admin && al.dono_id !== eu) throw new ErroApi(403, 'Só quem foi atacado (ou o mestre) escolhe a defesa.')
+      const duelo = d.duelo as Duelo
+      const opcao = duelo.opcoes?.find(x => x.id === b.defesa)
+      if (!opcao) throw new ErroApi(400, 'Escolha uma das defesas.')
+      const [camp] = await rest<{ combate: unknown }[]>(`prg_campanhas?select=combate&id=eq.${q(cid)}`)
+      const fal = await fichaDeCombate(fichaDasRegras(al))
+      const reservado = await rest<unknown[]>(`prg_mesa_eventos?id=eq.${id}&dados->>status=eq.defesa`, { method: 'PATCH', prefer: 'return=representation', body: JSON.stringify({ dados: { ...d, status: 'resolvendo' } }) })
+      if (!reservado.length) throw new ErroApi(409, 'Este ataque já foi resolvido.')
+      // Só desfaz a reserva se resolverDuelo falhar: depois que ele aplica o dano automático, retomar como "defesa"
+      // deixaria escolher de novo e rolar outro dano (achado do Codex). Daí em diante, erro no PATCH final só fica pendente.
+      let r: Awaited<ReturnType<typeof resolverDuelo>>
+      try { r = await resolverDuelo({ cid, eu, automatico: lerRegrasCombate(camp?.combate).acerto === 'automatico', duelo, opcao, at, al, fal }) }
+      catch (e) { await rest(`prg_mesa_eventos?id=eq.${id}`, { method: 'PATCH', body: JSON.stringify({ dados: d }) }).catch(() => {}); throw e }
+      const novo = { ...d, defesa: r.defesa, acerto: r.acerto, dano: r.dano, status: r.status, aplicado: r.aplicado, vida: r.vida ? { depois: r.vida.depois, max: r.vida.max } : null, duelo: r.duelo, ...(r.quem.id !== al.id ? { danoEm: { id: r.quem.id, nome: r.quem.nome } } : {}) }
+      await rest(`prg_mesa_eventos?id=eq.${id}`, { method: 'PATCH', body: JSON.stringify({ dados: novo, texto: textoDuelo(at.nome, al.nome, String(d.arma ?? 'Ataque'), r.duelo, r).slice(0, 1000) }) })
+      return ok({ ok: true, dados: novo })
+    }
     case 'ataque_decidir': {
       exigirAdmin(admin)
       const id = Number(b.eventoId)
@@ -796,11 +856,11 @@ export const POST = rota<Ctx>(async (req, { params }) => {
       if (!dano && fator > 0) total = inteiro(b.dano, 0, 100000) ?? 0
       const aplicado = Math.floor(total * fator)
       let vida: Awaited<ReturnType<typeof aplicarDano>> | null = null
-      try { if (aplicado > 0) { const al = await tokenCombate(cid, (d.alvo as { id: string }).id); vida = await danoComMorte(cid, eu, al, aplicado, d.critico === true) } }
+      try { if (aplicado > 0) { const al = await tokenCombate(cid, ((d.danoEm ?? d.alvo) as { id: string }).id); vida = await danoComMorte(cid, eu, al, aplicado, d.critico === true) } }
       catch (e) { await rest(`prg_mesa_eventos?id=eq.${id}`, { method: 'PATCH', body: JSON.stringify({ dados: d }) }).catch(() => {}); throw e }
       const novo = { ...d, status: fator === 0 ? 'ignorado' : 'aplicado', aplicado, vida: vida ? { depois: vida.depois, max: vida.max } : null }
       await rest(`prg_mesa_eventos?id=eq.${id}`, { method: 'PATCH', body: JSON.stringify({ dados: novo }) })
-      const alvo = (d.alvo as { nome: string }).nome
+      const alvo = ((d.danoEm ?? d.alvo) as { nome: string }).nome
       await rest('prg_mesa_eventos', { method: 'POST', body: JSON.stringify({ campanha_id: cid, autor_id: eu, tipo: 'sistema', visibilidade: 'publica',
         texto: fator === 0 ? `🛡️ O mestre decidiu: o ataque não acertou ${alvo}.` : `💥 ${alvo} recebeu ${aplicado} de dano${fator === 0.5 ? ' (metade)' : ''}.` }) }).catch(() => {})
       return ok({ ok: true, aplicado })

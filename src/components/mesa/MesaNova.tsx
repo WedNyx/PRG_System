@@ -38,7 +38,7 @@ import AnimacaoAssim from '@/components/fichas/AnimacaoAssim'
 import { iconeNivel, nomeNivel, type NivelForma } from '@/lib/sistemas/extrasFicha'
 import { resultadoAssim, type DadoAssim } from '@/lib/sistemas/assimilacao'
 import { marcaAssim } from '@/components/dados/RolagemAssim'
-import { DecisoesMestre, ConfigCombate, DescansoGrupo, JanelaAtaque, PainelFichas, PainelMorte, chaveFonte, useFichasMesa, type DadosAtaque, type EstadoAtaque, type Morte } from './Combate'
+import { DecisoesMestre, DefesasPendentes, ConfigCombate, DescansoGrupo, JanelaAtaque, PainelFichas, PainelMorte, chaveFonte, useFichasMesa, type DadosAtaque, type EstadoAtaque, type Morte } from './Combate'
 import NaTela from '@/components/NaTela'
 import FichaNaMesa from './FichaNaMesa'
 import { DanoEmVarios, PainelIniciativa } from './Iniciativa'
@@ -120,6 +120,7 @@ export default function MesaNova({ campanhaId }: { campanhaId: string }) {
   const [animacaoAssim, setAnimacaoAssim] = useState<DadoAssim[] | null>(null)
   const fecharAssim = useCallback(() => setAnimacaoAssim(null), [])
   const ultimoEvento = useRef(0)
+  const esperandoDefesa = useRef(new Set<number>())
   // v0.37.1: estilo de dados de cada participante (a rolagem aparece com os dados de quem rolou).
   const dadoDe = useRef<Record<string, string | null>>({})
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -136,9 +137,9 @@ export default function MesaNova({ campanhaId }: { campanhaId: string }) {
     const a = ev.tipo === 'ataque' ? ev.dados : null
     const dado = (ev.autor_id && dadoDe.current[ev.autor_id]) || 'ametista'
     dados.current?.mostrar({ dado, rotulo: a ? `⚔️ ${a.arma} → ${a.alvo.nome}` : ev.texto, quem: ev.personagem || ev.autor?.apelido, expressao: ev.expressao, resultados: ev.resultados, total: ev.total ?? 0,
-      privada: ev.visibilidade !== 'publica', nota: a ? (a.acerto ? `✅ Acertou!${a.comparar === 'maior_igual' ? ` (Defesa ${a.defesa})` : ''}` : `❌ Errou${a.comparar === 'maior_igual' ? ` (Defesa ${a.defesa})` : ''}`) : null })
+      privada: ev.visibilidade !== 'publica', nota: a ? (a.status === 'defesa' ? `🛡️ Esperando a defesa de ${a.alvo.nome}` : a.duelo?.defesa ? `${a.duelo.defesa.nome}: ${a.duelo.defesa.total} · ${a.duelo.desfecho === 'acerta' ? '✅ Acertou!' : a.duelo.desfecho === 'empate' ? '🤝 Empate: metade do dano' : a.duelo.desfecho === 'revida' ? '🔁 Lutou de volta e venceu' : '🛡️ Defendeu'}` : a.acerto ? `✅ Acertou!${a.comparar === 'maior_igual' ? ` (Defesa ${a.defesa})` : ''}` : `❌ Errou${a.comparar === 'maior_igual' ? ` (Defesa ${a.defesa})` : ''}`) : null })
     // Acertou: depois do cartão do ataque, rola o dano no meio da tela.
-    if (a?.acerto && a.dano) setTimeout(() => dados.current?.mostrar({ dado, rotulo: `💥 Dano em ${a.alvo.nome}`, quem: ev.personagem, expressao: a.dano!.expressao, resultados: a.dano!.resultados, total: a.dano!.total,
+    if ((a?.acerto || a?.duelo?.desfecho === 'revida') && a.dano) setTimeout(() => dados.current?.mostrar({ dado, rotulo: `💥 Dano em ${(a.danoEm ?? a.alvo).nome}`, quem: ev.personagem, expressao: a.dano!.expressao, resultados: a.dano!.resultados, total: a.dano!.total,
       nota: a.status === 'pendente' ? '⏳ O mestre vai confirmar' : a.vida?.depois !== null && a.vida?.depois !== undefined ? `❤️ ${a.alvo.nome}: ${a.vida.depois}${a.vida.max ? '/' + a.vida.max : ''}` : null }), 5200)
   }, [])
 
@@ -150,6 +151,12 @@ export default function MesaNova({ campanhaId }: { campanhaId: string }) {
       // Destaca rolagens novas de outras pessoas (as minhas já foram destacadas ao rolar).
       const rol = [...novos].reverse().find(x => (x.tipo === 'rolagem' || x.tipo === 'ataque') && x.autor_id !== novo.eu)
       if (ultimoEvento.current && rol) destacar(rol)
+      // v0.38.0: ataque que esperava a defesa foi resolvido (por quem defendeu): todos veem o resultado no meio da tela.
+      for (const x of novo.eventos) if (x.tipo === 'ataque') {
+        const antes = esperandoDefesa.current.has(x.id)
+        if (x.dados?.status === 'defesa') esperandoDefesa.current.add(x.id)
+        else if (antes && x.dados?.status !== 'resolvendo') { esperandoDefesa.current.delete(x.id); if (x.dados?.duelo?.defesa) destacar(x) }
+      }
       if (ult && !ultimoEvento.current) setVistoChat(ult.id)
       if (ult) ultimoEvento.current = Math.max(ultimoEvento.current, ult.id)
       if (novo.agora) setDesvio(Date.parse(novo.agora) - Date.now())
@@ -321,6 +328,9 @@ export default function MesaNova({ campanhaId }: { campanhaId: string }) {
   const paredesCena = cena ? lerParedes(cena.paredes, cena.grid_cols, cena.grid_rows) : []
   const areasCena = cena ? lerAreasEfeito(cena.areas_efeito, cena.grid_cols, cena.grid_rows) : []
   const pendentes = admin ? e.eventos.filter(ev => ev.tipo === 'ataque' && ev.dados?.status === 'pendente').map(ev => ({ id: ev.id, d: ev.dados as DadosAtaque, total: ev.total })) : []
+  // v0.38.0: defesas para escolher (quem foi atacado, ou o mestre para todos).
+  const defesas = espectador ? [] : e.eventos.filter(ev => ev.tipo === 'ataque' && ev.dados?.status === 'defesa').map(ev => ({ id: ev.id, d: ev.dados as DadosAtaque }))
+    .filter(x => admin || e.tokens.find(t => t.id === x.d.alvo.id)?.dono_id === e.eu)
   const vez = e.mesa?.iniciativa?.[e.mesa.turno]
   const minhaVez = !espectador && vez?.tokenId ? e.tokens.find(t => t.id === vez.tokenId && t.dono_id === e.eu) ?? null : null
   const salvarCamadas = (camadas: Camada[]) => cena && acao({ acao: 'cena_editar', cenaId: cena.id, camadas }).catch(() => {})
@@ -492,7 +502,8 @@ export default function MesaNova({ campanhaId }: { campanhaId: string }) {
           onCursor={(x, y) => aoVivo('cursor', 90, 'cursor', { id: e.eu, nome: nomes[e.eu] ?? '', x, y })} />
           : <div className="flex h-full items-center justify-center p-6 text-center text-(--a-b4aeca)">{admin ? 'Crie uma cena em "Mestre → Cenas e mapa" para começar.' : 'O mestre ainda não abriu nenhuma cena.'}</div>}
 
-        {(pendentes.length > 0 || areasCena.length > 0) && <div className="absolute right-2 top-2 z-30 flex max-h-[calc(100%-5rem)] flex-col items-end gap-2">
+        {(pendentes.length > 0 || defesas.length > 0 || areasCena.length > 0) && <div className="absolute right-2 top-2 z-30 flex max-h-[calc(100%-5rem)] flex-col items-end gap-2">
+          {defesas.length > 0 && <DefesasPendentes pendentes={defesas} acao={acao} />}
           {pendentes.length > 0 && <DecisoesMestre pendentes={pendentes} acao={acao} />}
           {areasCena.length > 0 && cena && <ListaAreas areas={areasCena} tokens={tokensMapa} eu={e.eu} admin={admin} espectador={espectador}
             tirar={id => void acao({ acao: 'area_excluir', cenaId: cena.id, id }).catch(() => {})}

@@ -27,6 +27,15 @@ export function versaoValida(versao: string): boolean {
 
 export const VERSOES: Versao[] = [
   {
+    versao: '0.38.0', data: '2026-11-30',
+    titulo: 'Combate do N.O.V.A na mesa: curta e longa distância, defesas e lutar de volta',
+    itens: [
+      'Sistemas com graus de dado ganharam “⚔️ Ataques na mesa” no construtor: cada tipo de ataque diz o atributo e a vivência de quem ataca e como o alvo pode se defender. Tem um modelo pronto: curta distância (Físico + luta corporal, contra aguentar, desviar ou lutar de volta) e longa distância (Físico + pontaria, contra desviar).',
+      'Na mesa, o ataque já sai rolado pelo tipo, sem a lista enorme de testes. Quem foi atacado escolhe a defesa num aviso (o mestre escolhe pelos NPCs), e ela rola com os dados da ficha dele. Quem tirar mais vence; no empate, o golpe entra com metade do dano. Lutando de volta, se quem defende vencer, é ele quem causa o dano.',
+      'Na ficha, as vivências aparecem agrupadas no atributo de cada uma. No Teste, a lista de vivências mostra só as do atributo escolhido, e quem cria uma vivência já escolhe o atributo dela.',
+    ],
+  },
+  {
     versao: '0.37.10', data: '2026-11-30',
     titulo: 'Dados com cor e símbolo nos graus, e a mesa usando os dados da ficha',
     itens: [

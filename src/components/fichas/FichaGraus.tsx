@@ -87,10 +87,15 @@ export function AtributosGraus({ s, d, onChange, somenteLeitura, mostrar }: { s:
 export function PericiasGraus({ s, d, onChange, somenteLeitura, mostrar }: { s: Sistema; d: DadosFicha; onChange: (d: DadosFicha) => void; somenteLeitura: boolean; mostrar: Mostrar }) {
   const g = s.graus!, p = s.pericias!, tituloPer = p.titulo?.trim() || 'Perícias'
   const extras = d.periciasExtras ?? []
-  const lista = [...p.lista.map(x => ({ id: x.id, nome: x.nome, dica: x.dica, minha: false })), ...extras.map(x => ({ ...x, dica: undefined, minha: true }))]
+  const lista: { id: string; nome: string; dica?: string; minha: boolean; atributo?: string }[] = [...p.lista.map(x => ({ id: x.id, nome: x.nome, dica: x.dica, minha: false, atributo: x.atributo })), ...extras.map(x => ({ ...x, dica: undefined, minha: true }))]
+  // v0.38.0 (pedido do GodGamer): cada vivência fica junto do atributo dela; as sem atributo vão para “Outras”.
+  const doAtributo = (x: { atributo?: string }, id: string) => (x.atributo ?? '').split('/').includes(id)
+  const grupos = [...s.atributos.map(a => ({ id: a.id, nome: a.nome, v: grauValido(d.atributos[a.id] ?? a.padrao, g), itens: lista.filter(x => doAtributo(x, a.id)) })),
+    { id: '', nome: 'Outras', v: 0, itens: lista.filter(x => !s.atributos.some(a => doAtributo(x, a.id))) }].filter(gr => gr.itens.length)
   const ops = opcoesDeGrau(g, g.maxPericia)
   const valor = (id: string) => Number(d.pericias[id]) || 0
   const [nova, setNova] = useState('')
+  const [atrNova, setAtrNova] = useState('')
   const [atr, setAtr] = useState(s.atributos[0]?.id ?? '')
   const [per, setPer] = useState('')
   const [bonus, setBonus] = useState(0)
@@ -98,7 +103,7 @@ export function PericiasGraus({ s, d, onChange, somenteLeitura, mostrar }: { s: 
   function criar() {
     const nome = nova.trim().slice(0, 60); if (!nome) return
     const id = 'x_' + Math.random().toString(36).slice(2, 10)
-    onChange({ ...d, periciasExtras: [...extras, { id, nome }], pericias: { ...d.pericias, [id]: g.inicialPericia ?? g.lados[0] } }); setNova('')
+    onChange({ ...d, periciasExtras: [...extras, { id, nome, ...(atrNova ? { atributo: atrNova } : {}) }], pericias: { ...d.pericias, [id]: g.inicialPericia ?? g.lados[0] } }); setNova('')
   }
   function tirar(id: string) {
     if (!confirm('Tirar esta ' + tituloPer.toLowerCase().replace(/s$/, '') + '?')) return
@@ -121,10 +126,10 @@ export function PericiasGraus({ s, d, onChange, somenteLeitura, mostrar }: { s: 
       <h2 className={titulo}><Dice5 size={18} /> Teste</h2>
       <p className="mb-3 text-xs text-(--a-a998bd)">Escolha o atributo e, se der, uma {tituloPer.toLowerCase().replace(/s$/, '')}: os dois dados rolam juntos e somam.</p>
       <div className="flex flex-wrap items-end gap-2">
-        <label className="text-xs">Atributo<select value={atr} onChange={e => setAtr(e.target.value)} className={sel + ' mt-1 block'}>
+        <label className="text-xs">Atributo<select value={atr} onChange={e => { setAtr(e.target.value); const pe = lista.find(x => x.id === per); if (pe?.atributo && !doAtributo(pe, e.target.value)) setPer('') }} className={sel + ' mt-1 block'}>
           {s.atributos.map(a => <option key={a.id} value={a.id}>{a.nome} ({marcaGrau(grauValido(d.atributos[a.id] ?? a.padrao, g), g)})</option>)}</select></label>
         <label className="text-xs">{tituloPer.replace(/s$/, '')}<select value={per} onChange={e => setPer(e.target.value)} className={sel + ' mt-1 block max-w-[11rem]'}>
-          <option value="">Nenhuma</option>{lista.filter(x => valor(x.id) > 0).map(x => <option key={x.id} value={x.id}>{x.nome} ({marcaGrau(valor(x.id), g)})</option>)}</select></label>
+          <option value="">Nenhuma</option>{lista.filter(x => valor(x.id) > 0 && (!x.atributo || doAtributo(x, atr))).map(x => <option key={x.id} value={x.id}>{x.nome} ({marcaGrau(valor(x.id), g)})</option>)}</select></label>
         <label className="text-xs">Bônus<input type="number" value={bonus} onChange={e => setBonus(Math.max(-99, Math.min(99, Number(e.target.value) || 0)))} className={sel + ' mt-1 block w-16 text-center'} /></label>
         <button type="button" onClick={testar} className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-(--a-7654bb) px-3 py-1.5 text-sm font-semibold"><Dice5 size={15} /> Rolar</button>
       </div>
@@ -133,8 +138,10 @@ export function PericiasGraus({ s, d, onChange, somenteLeitura, mostrar }: { s: 
       <h2 className={titulo}>{tituloPer}</h2>
       <p className="mb-3 text-xs text-(--a-a998bd)">Escolha o grau de cada uma{p.livres ? ' e crie as suas' : ''}. Sem grau = o personagem não tem.</p>
       <LegendaGraus g={g} />
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-        {lista.map(x => { const v = valor(x.id)
+      <div className="space-y-4">{grupos.map(gr => <div key={gr.id || 'outras'} data-grupo-vivencias={gr.id || 'outras'}>
+        <h3 className="mb-2 flex items-center gap-2 border-b border-(--ficha-borda) pb-1 text-sm font-bold text-(--ficha-acento)">{gr.id ? <SeloGrau v={gr.v} g={g} tamanho="p" /> : null}{gr.nome}{gr.id ? <span className="text-xs font-normal text-(--a-a998bd)">({marcaGrau(gr.v, g)})</span> : null}</h3>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        {gr.itens.map(x => { const v = valor(x.id)
           return <div key={x.id} className="rounded-lg bg-(--s-171325) px-3 py-2">
             <div className="flex items-center gap-2">
               <SeloGrau v={v} g={g} tamanho="p" />
@@ -146,8 +153,12 @@ export function PericiasGraus({ s, d, onChange, somenteLeitura, mostrar }: { s: 
             </div>
             {x.dica && <p className="mt-1 text-[11px] text-(--a-a998bd)">{x.dica}</p>}
           </div> })}
+        </div>
+      </div>)}
       </div>
-      {p.livres && !somenteLeitura && <form onSubmit={e => { e.preventDefault(); criar() }} className="mt-3 flex gap-2">
+      {p.livres && !somenteLeitura && <form onSubmit={e => { e.preventDefault(); criar() }} className="mt-3 flex flex-wrap gap-2">
+        {s.atributos.length > 0 && <select value={atrNova} onChange={e => setAtrNova(e.target.value)} aria-label="Atributo da nova vivência" className={sel + ' shrink-0'}>
+          <option value="">Sem atributo</option>{s.atributos.map(a => <option key={a.id} value={a.id}>{a.nome}</option>)}</select>}
         <input value={nova} maxLength={60} onChange={e => setNova(e.target.value)} aria-label={'Nova ' + tituloPer.toLowerCase()} placeholder="Ex.: Investigação, Medicina, Rua…" className="min-w-0 flex-1 rounded-lg border border-(--a-5e4b78) bg-(--s-151123) p-2 text-sm text-white" />
         <button type="submit" disabled={!nova.trim() || extras.length >= 40} className="inline-flex items-center gap-1 rounded-lg border border-(--a-5e4b78) px-3 text-sm hover:bg-(--s-34294f) disabled:opacity-40"><Plus size={14} /> Criar</button>
       </form>}

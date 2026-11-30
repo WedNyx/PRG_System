@@ -9,6 +9,7 @@ import { montarRolagem, rolarExpressao } from '../dice'
 import type { DadosFicha, Sistema } from './tipos'
 import { danoAssim } from './assimilacao'
 import { expressaoGraus, grauValido } from './graus'
+import { dadosDaParte } from './combateGraus'
 import { ajusteDaForma, chave as chaveExtras, formaAtiva, imagemDaForma, type NivelForma } from './extrasFicha'
 
 export const METROS_POR_CELULA = 1.5
@@ -31,6 +32,8 @@ export type ResumoCombate = {
   iniciativaDados?: number
   /** Graus de dado (v0.37.10): o dado do atributo e o da vivência que a iniciativa rola. */
   iniciativaGraus?: { atr: number; per: number | null }
+  /** Graus de dado com ataques definidos pelo autor (v0.38.0): os tipos de ataque com os dados desta ficha. */
+  modosAtaque?: { id: string; nome: string; icone?: string; distancia?: boolean; expressao: string; rotulo: string }[]
   recursos: { id: string; nome: string; atual: number; max: number | null }[]
   /** Transformação ativa (v0.38.0): o token na mesa troca de imagem e mostra a forma; os golpes dela entram nos ataques. */
   forma?: { id: string; nome: string; nivel?: NivelForma; imagem: string | null }
@@ -103,7 +106,8 @@ export function resumoCombate(s: Sistema, bruto: unknown): ResumoCombate {
     const iniTeste = perIni ? testes.filter(t => t.id.startsWith('combo:') && t.id.endsWith(':' + perIni.id)).sort((a, b) => forca(b) - forca(a))[0] : undefined
     const atrIni = s.atributos.find(x => /^(DES|DEX|AGI|REF)/i.test(x.id) || /destreza|agilidade|reflexo/i.test(x.nome)) ?? s.atributos[0]
     const iniciativaGraus = iniTeste?.graus ?? (atrIni ? { atr: atr(atrIni.id, atrIni.padrao), per: null } : undefined)
-    return { vida, defesa, ataques, testes, testePadrao: melhor?.id ?? null, recursos, iniciativa: 0, ...(iniciativaGraus ? { iniciativaGraus } : {}), ...forma }
+    const modosAtaque = (s.combateGraus?.ataques ?? []).flatMap(m => { const x = dadosDaParte(s, d, m); return x ? [{ id: m.id, nome: m.nome, ...(m.icone ? { icone: m.icone } : {}), ...(m.distancia ? { distancia: true } : {}), ...x }] : [] })
+    return { vida, defesa, ataques, testes, testePadrao: melhor?.id ?? null, recursos, iniciativa: 0, ...(iniciativaGraus ? { iniciativaGraus } : {}), ...(modosAtaque.length ? { modosAtaque } : {}), ...forma }
   }
   const parada = s.rolagem === 'parada'
   // v0.37.8: transformado, os testes usam os atributos da forma (dados da parada, modificador ou valor).

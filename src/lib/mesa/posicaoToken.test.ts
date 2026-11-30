@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { anguloDaAlca, casaDoToken, normalizarRotacao, posicaoNoEixo } from './posicaoToken'
+import { anguloDaAlca, casaDoToken, normalizarRotacao, normalizarTamanho, pontosDoToken, posicaoNoEixo } from './posicaoToken'
 
 describe('posição livre do token (v0.38.2)', () => {
   it('aceita frações de casa, dentro do mapa, com 2 casas decimais', () => {
@@ -32,5 +32,25 @@ describe('giro do token', () => {
     expect(anguloDaAlca(0, 0, -10, 0)).toBe(270)
     expect(anguloDaAlca(0, 0, 10, -9)).toBe(48)
     expect(anguloDaAlca(0, 0, 10, -9, 15)).toBe(45)
+  })
+})
+
+describe('tamanho livre (v0.38.3)', () => {
+  it('fica entre 0,5 e 6 casas, com 2 casas decimais', () => {
+    expect(normalizarTamanho(1.537)).toBe(1.54)
+    expect(normalizarTamanho(0.1)).toBe(0.5)
+    expect(normalizarTamanho(9)).toBe(6)
+    expect(normalizarTamanho('2.5')).toBe(2.5)
+    expect(normalizarTamanho('abc')).toBeNull()
+  })
+  it('encaixando, casa inteira (ou meia casa)', () => {
+    expect(normalizarTamanho(1.6, true)).toBe(2)
+    expect(normalizarTamanho(0.6, true)).toBe(0.5)
+    expect(normalizarTamanho(0.8, true)).toBe(1)
+  })
+  it('pontos de dentro do token servem para tamanho quebrado', () => {
+    expect(pontosDoToken(0, 0, 1)).toEqual([[0.5, 0.5]])
+    expect(pontosDoToken(0, 0, 0.5)).toEqual([[0.25, 0.25]])
+    expect(pontosDoToken(2, 0, 1.5)).toEqual([[2.375, 0.375], [2.375, 1.125], [3.125, 0.375], [3.125, 1.125]])
   })
 })

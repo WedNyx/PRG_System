@@ -111,7 +111,8 @@ export function caminhoLivre(paredes: Parede[], cols: number, rows: number, de: 
   if (de.x === para.x && de.y === para.y) return true
   if (!paredes.some(bloqueia)) return true
   void cols; void rows
-  const k = Math.max(1, Math.floor(tamanho)), m = k / 2
+  // v0.38.3: tamanho pode ser quebrado (0,5 a 6 casas).
+  const k = Math.max(0.5, tamanho), m = k / 2
   const pontos: [number, number][] = [[m, m], ...(k > 1 ? [[0.1, 0.1], [k - 0.1, 0.1], [0.1, k - 0.1], [k - 0.1, k - 0.1]] as [number, number][] : [])]
   return !pontos.some(([dx, dy]) => atravessaParede(paredes, de.x + dx, de.y + dy, para.x + dx, para.y + dy))
 }

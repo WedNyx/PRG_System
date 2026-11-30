@@ -55,7 +55,23 @@ const ok = (c, m) => { if (!c) { console.log('✘ ' + m); process.exitCode = 1 }
   await campo.fill('270'); await campo.press('Enter'); await p.waitForTimeout(1800)
   await p.locator('[data-giro-token]').screenshot({ path: O + '/tl-2-janela.png' })
   t = await tok(tid); ok(t.rotacao === 270, 'ângulo exato: 270°')
+  // v0.38.3: tamanho — campo na janela e alça ⤡ do canto
+  ok(await p.locator('[data-tamanho-token]').count() === 1, 'a janela do token tem o tamanho')
+  await p.getByRole('button', { name: 'Grande' }).click(); await p.waitForTimeout(1800)
+  t = await tok(tid); ok(t.tamanho === 2, 'tamanho pronto: Grande (2 casas)')
+  await p.locator('[data-tamanho-token]').screenshot({ path: O + '/tl-6-tamanho-janela.png' })
   await p.keyboard.press('Escape'); await p.waitForTimeout(300)
+  await p.mouse.click(5, 300); await p.waitForTimeout(200)
+  await token.locator('div[title="Leste"]').hover(); await p.waitForTimeout(300)
+  const canto = token.locator('[data-alca-tamanho]'); const cb = await canto.boundingBox(); bx = await token.boundingBox()
+  const casa = bx.width / 2
+  await p.mouse.move(cb.x + cb.width / 2, cb.y + cb.height / 2); await p.mouse.down()
+  for (let i = 1; i <= 8; i++) { const alvo = 2 - (2 - 1.5) * i / 8; await p.mouse.move(bx.x + casa * alvo, bx.y + casa * alvo); await p.waitForTimeout(16) }
+  ok(await p.getByText(/^1,[4-5]\d* casas$/).count() === 1, 'enquanto muda, mostra o tamanho (~1,5 casas)')
+  await p.screenshot({ path: O + '/tl-7-tamanho.png', clip: { x: bx.x - 120, y: bx.y - 90, width: 320, height: 260 } })
+  await p.mouse.up(); await p.waitForTimeout(1800)
+  t = await tok(tid); ok(Math.abs(t.tamanho - 1.5) <= 0.05, `alça do canto: tamanho livre (${t.tamanho})`)
+  ok(Math.abs((await token.boundingBox()).width - casa * t.tamanho) < 2, 'o token aparece com o tamanho novo')
   await p.context().close()
 
   // 5) Mestre: liga “Encaixar na grade” (Névoa e luz) e o arrasto volta a pular de casa em casa

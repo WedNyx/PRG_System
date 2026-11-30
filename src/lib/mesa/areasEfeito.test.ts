@@ -51,3 +51,10 @@ describe('áreas de efeito (v0.34.9)', () => {
     expect(anguloEntre(0, 0, -5, 0)).toBe(180)
   })
 })
+
+describe('tamanho quebrado (v0.38.3)', () => {
+  it('token de 1,5 casa entra pela parte que encosta na área; o de 0,5 só se o meio dele estiver dentro', () => {
+    const a = area({ forma: 'circulo', x: 5.5, y: 5.5, metros: 1.5 })
+    expect(tokensNaArea(a, [tk('grande', 5.8, 4.2, 1.5), tk('miudo-fora', 6.6, 5.3, 0.5), tk('miudo-dentro', 6, 5.3, 0.5)]).map(t => t.id)).toEqual(['grande', 'miudo-dentro'])
+  })
+})

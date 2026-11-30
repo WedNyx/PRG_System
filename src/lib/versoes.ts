@@ -27,6 +27,16 @@ export function versaoValida(versao: string): boolean {
 
 export const VERSOES: Versao[] = [
   {
+    versao: '0.38.3', data: '2026-12-01',
+    titulo: 'Tamanho do token livre (sugestão do Leste)',
+    itens: [
+      'Mude o tamanho do token arrastando a alça ⤡ do canto: livre de 0,5 a 6 casas (por exemplo, 1,5). Segurando Shift, ou com “Encaixar na grade” ligado na cena, muda de casa em casa. Os outros veem o token crescer ao vivo.',
+      'Na janela do token: tamanhos prontos (Miúdo, Médio, Grande, Enorme, Colossal) ou o número exato.',
+      'Agora o dono do token também muda o tamanho do próprio token, não só o mestre.',
+      'Paredes, visão, névoa e áreas de efeito levam em conta o tamanho novo, mesmo quebrado.',
+    ],
+  },
+  {
     versao: '0.38.2', data: '2026-12-01',
     titulo: 'Tokens livres e girando 360° (sugestão do Leste)',
     itens: [

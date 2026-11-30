@@ -826,10 +826,10 @@ export const POST = rota<Ctx>(async (req, { params }) => {
       const duelo = d.duelo as Duelo
       const opcao = duelo.opcoes?.find(x => x.id === b.defesa)
       if (!opcao) throw new ErroApi(400, 'Escolha uma das defesas.')
-      const reservado = await rest<unknown[]>(`prg_mesa_eventos?id=eq.${id}&dados->>status=eq.defesa`, { method: 'PATCH', prefer: 'return=representation', body: JSON.stringify({ dados: { ...d, status: 'resolvendo' } }) })
-      if (!reservado.length) throw new ErroApi(409, 'Este ataque já foi resolvido.')
       const [camp] = await rest<{ combate: unknown }[]>(`prg_campanhas?select=combate&id=eq.${q(cid)}`)
       const fal = await fichaDeCombate(fichaDasRegras(al))
+      const reservado = await rest<unknown[]>(`prg_mesa_eventos?id=eq.${id}&dados->>status=eq.defesa`, { method: 'PATCH', prefer: 'return=representation', body: JSON.stringify({ dados: { ...d, status: 'resolvendo' } }) })
+      if (!reservado.length) throw new ErroApi(409, 'Este ataque já foi resolvido.')
       try {
         const r = await resolverDuelo({ cid, eu, automatico: lerRegrasCombate(camp?.combate).acerto === 'automatico', duelo, opcao, at, al, fal })
         const novo = { ...d, defesa: r.defesa, acerto: r.acerto, dano: r.dano, status: r.status, aplicado: r.aplicado, vida: r.vida ? { depois: r.vida.depois, max: r.vida.max } : null, duelo: r.duelo, ...(r.quem.id !== al.id ? { danoEm: { id: r.quem.id, nome: r.quem.nome } } : {}) }

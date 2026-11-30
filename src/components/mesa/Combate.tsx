@@ -208,15 +208,16 @@ export function DecisoesMestre({ pendentes, acao }: { pendentes: { id: number; d
     <button type="button" onClick={() => setAberto(a => !a)} aria-expanded={aberto} className={'flex w-full items-center gap-2 px-3 py-2 text-left font-semibold' + (aberto ? '' : ' prg-sua-vez')}>
       <span className="flex-1">⏳ {pendentes.length === 1 ? 'Um ataque esperando você' : `${pendentes.length} ataques esperando você`}</span>
       <span aria-hidden className="text-xs">{aberto ? '▲' : '▼'}</span></button>
-    {aberto && <ul className="max-h-[40vh] space-y-2 overflow-y-auto px-3 pb-3">{pendentes.map(({ id, d, total }) => <li key={id} className="rounded-lg border border-amber-700/50 bg-black/30 p-2">
-      <p><strong>{d.atacante.nome}</strong> → <strong>{d.alvo.nome}</strong> <span className="text-xs text-amber-200/80">com {d.arma} · {d.distancia} m</span></p>
-      <p className="mt-0.5 text-xs text-amber-100/90">{total !== null && total !== undefined ? `Rolou ${total}` : 'Rolou'}{d.comparar === 'maior_igual' ? ` contra Defesa ${d.defesa}` : ''} · ✅ acertou{d.dano ? <> · dano <span className="font-mono">{d.dano.expressao}</span> = <strong className="text-base">{d.dano.total}</strong></> : null}</p>
+    {aberto && <ul className="max-h-[40vh] space-y-2 overflow-y-auto px-3 pb-3">{pendentes.map(({ id, d, total }) => { const revida = d.duelo?.desfecho === 'revida'
+      return <li key={id} className="rounded-lg border border-amber-700/50 bg-black/30 p-2">
+      <p>{revida ? <><strong>{d.alvo.nome}</strong> lutou de volta → <strong>{(d.danoEm ?? d.atacante).nome}</strong></> : <><strong>{d.atacante.nome}</strong> → <strong>{d.alvo.nome}</strong></>} <span className="text-xs text-amber-200/80">com {d.arma} · {d.distancia} m</span></p>
+      <p className="mt-0.5 text-xs text-amber-100/90">{total !== null && total !== undefined ? `Rolou ${total}` : 'Rolou'}{d.comparar === 'maior_igual' ? ` contra Defesa ${d.defesa}` : ''} · {revida ? '🔁 lutou de volta e venceu' : '✅ acertou'}{d.dano ? <> · dano <span className="font-mono">{d.dano.expressao}</span> = <strong className="text-base">{d.dano.total}</strong></> : null}</p>
       {d.dano && <div className="mt-2 grid grid-cols-3 gap-1.5">
         <button type="button" disabled={ocupado === id} onClick={() => void decidir(id, 1)} className="rounded-md bg-[#b91c1c] px-2 py-1.5 text-xs font-semibold text-white disabled:opacity-50">Acertou ({d.dano.total})</button>
         <button type="button" disabled={ocupado === id} onClick={() => void decidir(id, 0.5)} className="rounded-md bg-[#7c2d12] px-2 py-1.5 text-xs text-white disabled:opacity-50">Metade ({Math.floor(d.dano.total / 2)})</button>
         <button type="button" disabled={ocupado === id} onClick={() => void decidir(id, 0)} className="rounded-md border border-amber-600/60 px-2 py-1.5 text-xs disabled:opacity-50">Não acertou</button>
       </div>}
-    </li>)}</ul>}
+    </li> })}</ul>}
   </section>
 }
 

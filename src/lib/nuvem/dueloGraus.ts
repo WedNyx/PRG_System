@@ -41,7 +41,7 @@ export async function resolverDuelo(o: { cid: string; eu: string; automatico: bo
   const rd = rolarExpressao(o.opcao.expressao)!
   const x = desfecho(o.duelo.ataque.total, rd.total, o.opcao.revidar)
   const revida = x === 'revida'
-  const danoExpr = revida ? (o.fal?.r.ataques.find(a => a.alcance <= ALCANCE_CORPO)?.dano ?? '1d4') : o.duelo.danoExpr
+  const danoExpr = revida ? (o.fal?.r.ataques.find(a => a.tipo === 'item' && a.alcance <= ALCANCE_CORPO)?.dano ?? '1d4') : o.duelo.danoExpr
   const rolado = x === 'defende' ? null : rolarDano(danoExpr, o.fal?.s)
   const total = rolado ? danoDoDesfecho(x, rolado.total) : 0
   const quem = revida ? o.at : o.al

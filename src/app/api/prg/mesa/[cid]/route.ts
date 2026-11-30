@@ -19,6 +19,7 @@ import { opcoesDeDefesa, resolverDuelo, rolarAtaque, textoDuelo, type Duelo } fr
 import { adiarNaOrdem, entrarNaOrdem, moverNaOrdem, moverPara, mudarValor, sairDaOrdem } from '@/lib/sistemas/ordemCombate'
 import { ehV8 } from '@/lib/nuvem/categorias'
 import { lerAreasEfeito, MAX_AREAS_POR_CENA, normalizarAreaEfeito } from '@/lib/mesa/areasEfeito'
+import { casaDoToken, normalizarRotacao, posicaoNoEixo } from '@/lib/mesa/posicaoToken'
 import { caminhoLivre, lerParedes, MAX_PAREDES, MAX_PAREDES_PEDIDO, normalizarParede } from '@/lib/mesa/paredes'
 import { alcanceDoToken, celulasVisiveis, estaEscuro, normalizarVisao, revelarNaNevoa, segmentosVisao } from '@/lib/mesa/visao'
 import { METROS_POR_CELULA_MESA } from '@/lib/nuvem/mesa'
@@ -27,7 +28,7 @@ import { condicoesDisponiveis, emojiCondicao, nomeCondicao, normalizarDanos, nor
 export const dynamic = 'force-dynamic'
 type Ctx = { params: Promise<{ cid: string }> }
 type Cena = { id: string; nome: string; mapa_url: string | null; grid_cols: number; grid_rows: number; fog_ativo: boolean; fog_revelado: string[]; ativa: boolean; tokens_travados: boolean
-  paredes?: unknown; visao_dinamica?: boolean | null; visao_alcance?: number | null }
+  paredes?: unknown; visao_dinamica?: boolean | null; visao_alcance?: number | null; encaixar?: boolean | null }
 type Token = { id: string; cena_id: string; ficha_id: string | null; dono_id: string | null; visivel: boolean; npc: boolean; movimento: Movimento }
 const EVENTO = 'id,tipo,visibilidade,autor_id,destinatario_id,personagem,texto,expressao,resultados,total,dados,criado_em,autor:prg_public_adventurers!prg_mesa_eventos_autor_id_fkey(apelido)'
 
@@ -150,7 +151,7 @@ async function rolarTesteMorte(cid: string, tk: { id: string; nome: string }, m:
 async function posicaoLivre(c: { id: string; grid_cols: number; grid_rows: number }, x: unknown, y: unknown) {
   const px = inteiro(x, 0, c.grid_cols - 1), py = inteiro(y, 0, c.grid_rows - 1)
   if (px !== null && py !== null) return { x: px, y: py }
-  const ocupadas = new Set((await rest<{ x: number; y: number }[]>(`prg_tokens?select=x,y&cena_id=eq.${q(c.id)}&limit=300`).catch(() => [])).map(t => t.x + ',' + t.y))
+  const ocupadas = new Set((await rest<{ x: number; y: number }[]>(`prg_tokens?select=x,y&cena_id=eq.${q(c.id)}&limit=300`).catch(() => [])).map(t => casaDoToken(t.x) + ',' + casaDoToken(t.y)))
   const cx = Math.floor(c.grid_cols / 2), cy = Math.floor(c.grid_rows / 2)
   for (let raio = 0; raio < Math.max(c.grid_cols, c.grid_rows); raio++)
     for (let dy = -raio; dy <= raio; dy++) for (let dx = -raio; dx <= raio; dx++) {
@@ -348,6 +349,8 @@ export const POST = rota<Ctx>(async (req, { params }) => {
       if (b.escuridao !== undefined) m.escuridao = inteiro(b.escuridao, 0, 100) ?? 0
       if (typeof b.luz_revela_nevoa === 'boolean') m.luz_revela_nevoa = b.luz_revela_nevoa
       if (typeof b.tokens_travados === 'boolean') m.tokens_travados = b.tokens_travados
+      // v0.38.2: tokens livres (padrão) ou de casa em casa.
+      if (typeof b.encaixar === 'boolean') m.encaixar = b.encaixar
       // Visão dos personagens (v0.35.0): liga a névoa junto.
       if (typeof b.visao_dinamica === 'boolean') { m.visao_dinamica = b.visao_dinamica; if (b.visao_dinamica) m.fog_ativo = true }
       if (b.visao_alcance !== undefined) m.visao_alcance = inteiro(b.visao_alcance, 0, 300) ?? 0
@@ -359,6 +362,7 @@ export const POST = rota<Ctx>(async (req, { params }) => {
       if (!Object.keys(m).length) throw new ErroApi(400, 'Nada para alterar.')
       await rest(`prg_cenas?id=eq.${q(c.id)}`, { method: 'PATCH', body: JSON.stringify(m) }).catch(er => {
         // Sem a migração 028: mapa acima de 100 ou névoa por partes/luz ainda não existem no banco.
+        if (m.encaixar !== undefined) throw new ErroApi(409, 'Esta função precisa da atualização do banco (migração 043). Avise o administrador.')
         if (m.visao_dinamica !== undefined || m.visao_alcance !== undefined) throw new ErroApi(409, 'Esta função precisa da atualização do banco (migração 032). Avise o administrador.')
         if (m.fog_areas !== undefined || m.escuridao !== undefined || m.luz_revela_nevoa !== undefined || (m.grid_cols as number) > 100 || (m.grid_rows as number) > 100) throw new ErroApi(409, 'Esta função precisa da atualização do banco (migração 028). Avise o administrador.')
         throw er
@@ -439,7 +443,9 @@ export const POST = rota<Ctx>(async (req, { params }) => {
       const t = await tokenDaCampanha(cid, b.tokenId)
       const [c] = await rest<(Cena & { paredes?: unknown })[]>(`prg_cenas?select=*&id=eq.${q(t.cena_id)}`)
       if (!podeMoverToken(t, eu, admin, !!c?.tokens_travados)) throw new ErroApi(403, c?.tokens_travados ? 'O mestre travou os tokens desta cena.' : 'Você não pode mover este token.')
-      const nx = inteiro(b.x, 0, (c?.grid_cols ?? 100) - 1) ?? 0, ny = inteiro(b.y, 0, (c?.grid_rows ?? 100) - 1) ?? 0
+      // v0.38.2: o token para onde soltar (frações de casa); com “Encaixar na grade” ligado na cena, na casa mais perto.
+      const enc = !!c?.encaixar
+      const nx = posicaoNoEixo(b.x, (c?.grid_cols ?? 100) - 1, enc) ?? 0, ny = posicaoNoEixo(b.y, (c?.grid_rows ?? 100) - 1, enc) ?? 0
       // Paredes e portas fechadas (v0.34.10): ninguém atravessa; desde a v0.35.4 o mestre também não,
       // a não ser que ligue “atravessar paredes” (para pôr um token em qualquer lugar).
       if (c && !(admin && b.atravessar === true)) {
@@ -450,6 +456,8 @@ export const POST = rota<Ctx>(async (req, { params }) => {
         }
       }
       await rest(`prg_tokens?id=eq.${q(t.id)}`, { method: 'PATCH', body: JSON.stringify({ x: nx, y: ny }) })
+        // Banco ainda sem a migração 043 (x/y inteiros): guarda na casa mais perto.
+        .catch(() => rest(`prg_tokens?id=eq.${q(t.id)}`, { method: 'PATCH', body: JSON.stringify({ x: Math.round(nx), y: Math.round(ny) }) }))
       // Personagem andou (ou um token com luz mudou de lugar): revela o que passou a ser visto.
       if (c?.visao_dinamica) await revelarPelaVisao(cid, t.cena_id)
       return ok({ ok: true })
@@ -487,6 +495,8 @@ export const POST = rota<Ctx>(async (req, { params }) => {
         if (b.luz !== undefined) m.luz = normalizarLuz(b.luz)
         // Visão própria (v0.35.2): alcance e visão no escuro, em metros.
         if (b.visao !== undefined) m.visao = normalizarVisao(b.visao)
+        // Giro 360° (v0.38.2): o dono e o mestre.
+        if (b.rotacao !== undefined) { const g = normalizarRotacao(b.rotacao); if (g === null) throw new ErroApi(400, 'Ângulo inválido.'); m.rotacao = g }
       }
       if (admin) {
         if (b.movimento === 'dono' || b.movimento === 'todos' || b.movimento === 'mestre') m.movimento = b.movimento
@@ -497,6 +507,7 @@ export const POST = rota<Ctx>(async (req, { params }) => {
       }
       if (!Object.keys(m).length) { if (b.hp_atual !== undefined) return ok({ ok: true }); throw new ErroApi(400, 'Nada para alterar.') }
       await rest(`prg_tokens?id=eq.${q(t.id)}`, { method: 'PATCH', body: JSON.stringify(m) }).catch(er => {
+        if (m.rotacao !== undefined) throw new ErroApi(409, 'Girar os tokens precisa da atualização do banco (migração 043). Avise o administrador.')
         if (m.visao !== undefined) throw new ErroApi(409, 'A visão dos tokens precisa da atualização do banco (migração 033). Avise o administrador.')
         if (m.luz !== undefined) throw new ErroApi(409, 'A luz dos tokens precisa da atualização do banco (migração 028). Avise o administrador.')
         throw er

@@ -242,8 +242,9 @@ export function acertou(regra: RegraAtaque, total: number, defesa: number, bonus
 }
 
 /** Distância em metros entre duas casas (igual à régua da mesa: a diagonal conta como 1 casa). */
+/** Distância em metros, contando casas (diagonal vale 1). Tokens livres (v0.38.2) contam pela casa mais perto: 1,3 casa = 1 casa. */
 export const distancia = (a: { x: number; y: number }, b: { x: number; y: number }) =>
-  Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) * METROS_POR_CELULA
+  Math.round(Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y))) * METROS_POR_CELULA
 
 /** Dano: rola a expressão (sem dano negativo). */
 export function rolarDano(expressao: string, s?: Sistema) {

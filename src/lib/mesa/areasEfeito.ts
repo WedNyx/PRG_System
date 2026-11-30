@@ -3,6 +3,7 @@
  * Medidas em células da grade; o tamanho é guardado em metros (1 célula = METROS_POR_CELULA_MESA).
  * A mesma conta roda no navegador (desenho e destaque) e no servidor (validação).
  */
+import { pontosDoToken } from './posicaoToken'
 import { METROS_POR_CELULA_MESA } from '../nuvem/mesa'
 
 export type FormaArea = 'circulo' | 'cone' | 'linha' | 'quadrado'
@@ -75,9 +76,7 @@ export function pontoNaArea(a: AreaEfeito, px: number, py: number): boolean {
 /** Tokens atingidos: algum centro das células que o token ocupa cai dentro da área. */
 export function tokensNaArea<T extends { id: string; x: number; y: number; tamanho?: number }>(a: AreaEfeito, tokens: T[]): T[] {
   return tokens.filter(t => {
-    const tam = Math.max(1, t.tamanho ?? 1)
-    for (let i = 0; i < tam; i++) for (let j = 0; j < tam; j++) if (pontoNaArea(a, t.x + i + 0.5, t.y + j + 0.5)) return true
-    return false
+    return pontosDoToken(t.x, t.y, t.tamanho ?? 1).some(([px, py]) => pontoNaArea(a, px, py))
   })
 }
 

@@ -10,7 +10,7 @@ import { iconeNivel } from '@/lib/sistemas/extrasFicha'
 import { celulasPincelRedondo, expandirNevoa, mapaDeNevoa, METROS_POR_CELULA_MESA, type AreaNevoa, type Camada, type LuzToken } from '@/lib/nuvem/mesa'
 import { anguloEntre, contornoArea, tokensNaArea, type AreaEfeito, type FormaArea } from '@/lib/mesa/areasEfeito'
 import { distancia } from '@/lib/sistemas/combate'
-import { anguloDaAlca, casaDoToken, posicaoNoEixo } from '@/lib/mesa/posicaoToken'
+import { anguloDaAlca, casaDoToken, normalizarTamanho, pontosDoToken, posicaoNoEixo } from '@/lib/mesa/posicaoToken'
 import { distanciaParede, segmentosDaForma, type FormaParede, type Parede, type TipoParede } from '@/lib/mesa/paredes'
 import { alcanceDoToken, estaEscuro, iluminado, poligonoVisao, segmentosVisao, temLinhaDeVisao, type LuzCelulas, type Segmento, type VisaoToken } from '@/lib/mesa/visao'
 
@@ -32,7 +32,7 @@ export type TokenMapa = {
   visao?: VisaoToken | null
   /** Transformação ativa (v0.38.0): selo no token. */
   forma?: { nome: string; nivel?: string } | null
-  /** Giro em graus (v0.38.2) e se eu posso girar (dono ou mestre). */
+  /** Giro em graus (v0.38.2) e se eu posso girar e mudar o tamanho (dono ou mestre; v0.38.3). */
   rotacao?: number; podeGirar?: boolean
 }
 
@@ -75,6 +75,8 @@ type Props = {
   encaixar?: boolean
   /** Girando um token pela alça: ao vivo (final = false) e ao soltar (final = true). */
   onGirarToken?: (id: string, graus: number, final: boolean) => void
+  /** Mudando o tamanho pela alça do canto (v0.38.3): ao vivo e ao soltar. */
+  onRedimensionarToken?: (id: string, tamanho: number, final: boolean) => void
 }
 
 const medir = (r: { x1: number; y1: number; x2: number; y2: number }) => { const n = Math.max(Math.abs(r.x2 - r.x1), Math.abs(r.y2 - r.y1)); return { n, m: Math.round(n * METROS_POR_CELULA_MESA * 10) / 10 } }
@@ -106,6 +108,7 @@ export default function MapaMesa(p: Props) {
   /** Token com a alça de girar à mostra (o último que eu toquei) e o giro em andamento. */
   const [focado, setFocado] = useState<string | null>(null)
   const [giro, setGiro] = useState<{ id: string; graus: number } | null>(null)
+  const [redim, setRedim] = useState<{ id: string; tam: number } | null>(null)
   const zoom = useRef<ReactZoomPanPinchRef>(null)
   useEffect(() => ligarZoomSuave(zoom.current, 0.05, 4), [])
   // Toque/clique num token: só vale no evento “click”. Abrir a janela no “pointerup” fazia o clique-fantasma
@@ -124,8 +127,8 @@ export default function MapaMesa(p: Props) {
     .map(t => `${t.x + t.tamanho / 2},${t.y + t.tamanho / 2},${t.tamanho},${alcanceDoToken(t.visao, p.visaoAlcance)},${(t.visao?.escuro ?? 0) / METROS_POR_CELULA}`).join(';') : null
   const olhos = useMemo(() => chaveOlhos === null ? null : chaveOlhos ? chaveOlhos.split(';').map(k => { const [x, y, tam, raio, noEscuro] = k.split(',').map(Number); return { x, y, tam, raio, noEscuro } }) : [], [chaveOlhos])
   const visto = (t: TokenMapa, x: number, y: number) => !olhos || t.meu || t.jogador || olhos.some(o => {
-    for (let i = 0; i < t.tamanho; i++) for (let j = 0; j < t.tamanho; j++) {
-      const cx = x + i + 0.5, cy = y + j + 0.5, d2 = (cx - o.x) ** 2 + (cy - o.y) ** 2
+    for (const [cx, cy] of pontosDoToken(x, y, t.tamanho)) {
+      const d2 = (cx - o.x) ** 2 + (cy - o.y) ** 2
       if (d2 > (o.raio + o.tam / 2) ** 2 || !temLinhaDeVisao(o.x, o.y, cx, cy, segs)) continue
       if (!escuro || d2 <= (o.noEscuro + o.tam / 2) ** 2 || iluminado(cx, cy, luzesCelulas, segs)) return true
     }
@@ -189,6 +192,12 @@ export default function MapaMesa(p: Props) {
     e.preventDefault(); e.stopPropagation()
     setGiro({ id: t.id, graus: t.rotacao ?? 0 })
   }
+  /** Alça do canto: arrasta para aumentar ou diminuir (0,5 a 6 casas); com Shift ou “Encaixar na grade”, de casa em casa. */
+  function tamanhoDown(e: React.PointerEvent, t: TokenMapa) {
+    if (!t.podeGirar) return
+    e.preventDefault(); e.stopPropagation()
+    setRedim({ id: t.id, tam: t.tamanho })
+  }
   function camadaDown(e: React.PointerEvent, c: Camada, tipo: 'mover' | 'tamanho') {
     if (!editandoMapa || !admin) return
     e.preventDefault(); e.stopPropagation()
@@ -206,6 +215,13 @@ export default function MapaMesa(p: Props) {
       const c = camadaEdit.c
       if (camadaEdit.tipo === 'mover') setCamadaEdit({ ...camadaEdit, c: { ...c, x: cel.x - camadaEdit.ox, y: cel.y - camadaEdit.oy } })
       else { const w = Math.max(1, cel.x - c.x + 1); setCamadaEdit({ ...camadaEdit, c: { ...c, w, h: Math.max(1, Math.round(w * camadaEdit.ar)) } }) }
+      return
+    }
+    if (redim) {
+      const t = p.tokens.find(x => x.id === redim.id); if (!t || !q) return
+      const bruto = Math.min(Math.max(q.px / CELULA - t.x, q.py / CELULA - t.y), cols - t.x, rows - t.y)
+      const tam = normalizarTamanho(bruto, p.encaixar || e.shiftKey) ?? t.tamanho
+      if (tam !== redim.tam) { setRedim({ id: redim.id, tam }); p.onRedimensionarToken?.(redim.id, tam, false) }
       return
     }
     if (giro) {
@@ -254,6 +270,7 @@ export default function MapaMesa(p: Props) {
   function up(e: React.PointerEvent) {
     if (camadaEdit) { p.onAlterarCamada(camadaEdit.c); setCamadaEdit(null) }
     if (giro) { p.onGirarToken?.(giro.id, giro.graus, true); setGiro(null) }
+    if (redim) { p.onRedimensionarToken?.(redim.id, redim.tam, true); setRedim(null) }
     if (arrastando && dragPos) {
       const t = p.tokens.find(x => x.id === arrastando)
       if (houveDrag.current && t?.podeMover && !p.mirando) p.onMoverToken(arrastando, dragPos.x, dragPos.y)
@@ -344,7 +361,7 @@ export default function MapaMesa(p: Props) {
 
   return <div className="h-full w-full overflow-hidden bg-(--s-0b0a14)">
     <TransformWrapper ref={zoom} minScale={0.05} maxScale={4} centerOnInit doubleClick={{ disabled: true }} wheel={{ disabled: true }}
-      panning={{ disabled: modo !== 'mover' || !!arrastando || !!giro, velocityDisabled: true }}>
+      panning={{ disabled: modo !== 'mover' || !!arrastando || !!giro || !!redim, velocityDisabled: true }}>
       <TransformComponent wrapperClass="!w-full !h-full" contentClass="p-6">
         <div ref={ref} className="relative select-none touch-none overflow-hidden rounded-lg border border-(--a-2c2840)"
           style={{ width: largura, height: altura, backgroundColor: '#1a2332', backgroundImage: p.fundo ? `url(${p.fundo})` : undefined, backgroundSize: '100% 100%',
@@ -404,11 +421,11 @@ export default function MapaMesa(p: Props) {
             if (p.fogAtivo && !olharMestre && !t.meu && comNevoa(x, y)) return null
             if (!t.visivel && admin && p.comoJogador) return null
             if (!visto(t, x, y)) return null
-            const lado = t.tamanho * CELULA
+            const tam = redim?.id === t.id ? redim.tam : t.tamanho, lado = tam * CELULA
             const pct = t.hp_max ? Math.max(0, Math.min(1, (t.hp_atual ?? 0) / t.hp_max)) : null
             const morto = t.hp_max ? (t.hp_atual ?? 0) <= 0 : false
             const graus = giro?.id === t.id ? giro.graus : t.rotacao ?? 0
-            const alca = t.podeGirar && modo === 'mover' && !p.mirando && !emDrag && (focado === t.id || giro?.id === t.id)
+            const alca = t.podeGirar && modo === 'mover' && !p.mirando && !emDrag && (focado === t.id || giro?.id === t.id || redim?.id === t.id)
             return <div key={t.id} data-token={t.nome} data-rotacao={graus} className={'group absolute ' + (emDrag ? '' : 'transition-[left,top] duration-100')} onPointerDown={e => tokenDown(e, t)}
               onClick={e => { e.stopPropagation(); if (tokenTocado.current === t.id) { tokenTocado.current = null; p.onTokenClick(t.id) } }}
               style={{ left: x * CELULA, top: y * CELULA, width: lado, height: lado, zIndex: emDrag ? 30 : 10, opacity: t.visivel ? 1 : 0.45, pointerEvents: editandoMapa ? 'none' : undefined }}>
@@ -423,6 +440,11 @@ export default function MapaMesa(p: Props) {
                 onPointerDown={e => alcaDown(e, t)} onClick={e => e.stopPropagation()}
                 className={'absolute -right-3 -top-3 z-10 flex h-6 w-6 touch-none items-center justify-center rounded-full border border-white/70 bg-(--s-1b1530) text-[13px] leading-none text-white shadow-lg cursor-grab '
                   + (alca ? 'opacity-100' : 'pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100')}>↻</button>}
+              {t.podeGirar && modo === 'mover' && !p.mirando && !emDrag && <button type="button" data-alca-tamanho aria-label={'Mudar o tamanho de ' + t.nome + ' (Shift: de casa em casa)'} title={'Tamanho (Shift: de casa em casa) · ' + String(tam).replace('.', ',') + ' casa'}
+                onPointerDown={e => tamanhoDown(e, t)} onClick={e => e.stopPropagation()}
+                className={'absolute -bottom-3 -right-3 z-10 flex h-6 w-6 touch-none cursor-nwse-resize items-center justify-center rounded-full border border-white/70 bg-(--s-1b1530) text-[12px] leading-none text-white shadow-lg '
+                  + (alca || redim?.id === t.id ? 'opacity-100' : 'pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100')}>⤡</button>}
+              {redim?.id === t.id && <span className="pointer-events-none absolute -top-9 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-black/80 px-1.5 py-0.5 text-[11px] font-bold text-white">{String(tam).replace('.', ',')} {tam === 1 ? 'casa' : 'casas'}</span>}
               {giro?.id === t.id && <span className="pointer-events-none absolute -top-9 left-1/2 -translate-x-1/2 rounded bg-black/80 px-1.5 py-0.5 text-[11px] font-bold text-white">{graus}°</span>}
               {atingidos.has(t.id) && <span aria-hidden className="pointer-events-none absolute -inset-1 rounded-full border-[3px]" style={{ borderColor: atingidos.get(t.id), boxShadow: `0 0 10px ${atingidos.get(t.id)}` }} />}
               {p.vez === t.id && <><span aria-hidden className="prg-vez pointer-events-none absolute -inset-1.5 rounded-full border-[3px] border-amber-300" />

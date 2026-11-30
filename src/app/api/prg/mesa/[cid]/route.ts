@@ -19,7 +19,7 @@ import { opcoesDeDefesa, resolverDuelo, rolarAtaque, textoDuelo, type Duelo } fr
 import { adiarNaOrdem, entrarNaOrdem, moverNaOrdem, moverPara, mudarValor, sairDaOrdem } from '@/lib/sistemas/ordemCombate'
 import { ehV8 } from '@/lib/nuvem/categorias'
 import { lerAreasEfeito, MAX_AREAS_POR_CENA, normalizarAreaEfeito } from '@/lib/mesa/areasEfeito'
-import { casaDoToken, normalizarRotacao, posicaoNoEixo } from '@/lib/mesa/posicaoToken'
+import { casaDoToken, normalizarRotacao, normalizarTamanho, posicaoNoEixo } from '@/lib/mesa/posicaoToken'
 import { caminhoLivre, lerParedes, MAX_PAREDES, MAX_PAREDES_PEDIDO, normalizarParede } from '@/lib/mesa/paredes'
 import { alcanceDoToken, celulasVisiveis, estaEscuro, normalizarVisao, revelarNaNevoa, segmentosVisao } from '@/lib/mesa/visao'
 import { METROS_POR_CELULA_MESA } from '@/lib/nuvem/mesa'
@@ -429,7 +429,7 @@ export const POST = rota<Ctx>(async (req, { params }) => {
         campanha_id: cid, cena_id: c.id, ficha_id: ficha, ...(modelo ? { ficha_modelo: modelo, npc: true } : {}), dono_id: dono, nome: nome || nomeFicha.slice(0, 60) || 'Personagem', cor: b.cor ?? '#a78bfa', imagem_url: b.imagem_url || null,
         ...(await posicaoLivre(c, b.x, b.y)), npc: admin && b.npc === true,
         visivel: !(admin && b.visivel === false), hp_max: hp, hp_atual: hp,
-        tamanho: inteiro(b.tamanho, 1, 4) ?? 1, ...(normalizarLuz(b.luz) ? { luz: normalizarLuz(b.luz) } : {}), movimento: admin && (b.movimento === 'todos' || b.movimento === 'mestre') ? b.movimento : 'dono',
+        tamanho: normalizarTamanho(b.tamanho) ?? 1, ...(normalizarLuz(b.luz) ? { luz: normalizarLuz(b.luz) } : {}), movimento: admin && (b.movimento === 'todos' || b.movimento === 'mestre') ? b.movimento : 'dono',
       }) })
       // Casa escolhida pelo servidor: o banco acha a casa livre com a cena travada (vários tokens entrando juntos não empilham).
       if (inteiro(b.x, 0, 1e6) === null || inteiro(b.y, 0, 1e6) === null) {
@@ -497,16 +497,18 @@ export const POST = rota<Ctx>(async (req, { params }) => {
         if (b.visao !== undefined) m.visao = normalizarVisao(b.visao)
         // Giro 360° (v0.38.2): o dono e o mestre.
         if (b.rotacao !== undefined) { const g = normalizarRotacao(b.rotacao); if (g === null) throw new ErroApi(400, 'Ângulo inválido.'); m.rotacao = g }
+        // Tamanho livre (v0.38.3, sugestão do Leste): o dono e o mestre, de 0,5 a 6 casas.
+        if (b.tamanho !== undefined) { const n = normalizarTamanho(b.tamanho); if (n === null) throw new ErroApi(400, 'Tamanho inválido.'); m.tamanho = n }
       }
       if (admin) {
         if (b.movimento === 'dono' || b.movimento === 'todos' || b.movimento === 'mestre') m.movimento = b.movimento
-        if (b.tamanho !== undefined) m.tamanho = inteiro(b.tamanho, 1, 4)
         if (typeof b.nome === 'string' && b.nome.trim()) m.nome = b.nome.trim().slice(0, 60)
         if (typeof b.visivel === 'boolean') m.visivel = b.visivel
         if (b.hp_max !== undefined) m.hp_max = inteiro(b.hp_max, 0, 100000)
       }
       if (!Object.keys(m).length) { if (b.hp_atual !== undefined) return ok({ ok: true }); throw new ErroApi(400, 'Nada para alterar.') }
       await rest(`prg_tokens?id=eq.${q(t.id)}`, { method: 'PATCH', body: JSON.stringify(m) }).catch(er => {
+        if (m.tamanho !== undefined) throw new ErroApi(409, 'Esse tamanho precisa da atualização do banco (migração 045). Avise o administrador.')
         if (m.rotacao !== undefined) throw new ErroApi(409, 'Girar os tokens precisa da atualização do banco (migração 043). Avise o administrador.')
         if (m.visao !== undefined) throw new ErroApi(409, 'A visão dos tokens precisa da atualização do banco (migração 033). Avise o administrador.')
         if (m.luz !== undefined) throw new ErroApi(409, 'A luz dos tokens precisa da atualização do banco (migração 028). Avise o administrador.')

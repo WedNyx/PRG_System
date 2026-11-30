@@ -28,3 +28,19 @@ export function anguloDaAlca(cx: number, cy: number, px: number, py: number, pas
 
 /** Casa (inteira) em que um token livre está, para névoa e para não empilhar tokens novos. */
 export const casaDoToken = (v: number) => Math.round(v)
+
+/** Tamanho do token em casas (v0.38.3): livre de 0,5 a 6; encaixando, casa inteira (ou meia casa, para os bem pequenos). */
+export const TAMANHO_MIN = 0.5, TAMANHO_MAX = 6
+export function normalizarTamanho(v: unknown, encaixar = false): number | null {
+  const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() ? Number(v) : NaN
+  if (!Number.isFinite(n)) return null
+  const c = Math.max(TAMANHO_MIN, Math.min(TAMANHO_MAX, n))
+  return encaixar ? (c < 0.75 ? 0.5 : Math.round(c)) : Math.round(c * 100) / 100
+}
+
+/** Pontos de dentro do token (centro de cada pedaço), para ver se ele está à vista ou dentro de uma área. Funciona com tamanho quebrado. */
+export function pontosDoToken(x: number, y: number, tamanho: number): [number, number][] {
+  const n = Math.max(1, Math.ceil(tamanho - 1e-9)), passo = tamanho / n, out: [number, number][] = []
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) out.push([x + (i + 0.5) * passo, y + (j + 0.5) * passo])
+  return out
+}

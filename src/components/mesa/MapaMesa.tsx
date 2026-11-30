@@ -1,6 +1,7 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { SUMIR_MS, type LojaCursores } from '@/lib/mesa/cursores'
 import { TransformComponent, TransformWrapper, type ReactZoomPanPinchRef } from 'react-zoom-pan-pinch'
 import { ligarZoomSuave } from '@/lib/zoomRoda'
 import { emojiCondicao } from '@/lib/condicoes'
@@ -39,7 +40,8 @@ type Props = {
   fogAreas?: AreaNevoa[]; escuridao?: number; luzRevela?: boolean
   onCriarAreaNevoa?: (r: { x: number; y: number; w: number; h: number }) => void; onTocarAreaNevoa?: (id: string) => void
   desenhos: { id: string; cor: string; pontos: number[] }[]
-  cursores: CursorRemoto[]; pings: Ping[]; admin: boolean; modo: ModoMesa; cor: string; pincel: number
+  /** Mouses dos outros (v0.38.2: fora do estado da mesa, deslizando sozinhos) e a cor de cada um. */
+  cursores: LojaCursores; coresCursor: Record<string, string>; pings: Ping[]; admin: boolean; modo: ModoMesa; cor: string; pincel: number
   camadaSel: string | null; onSelecionarCamada: (id: string | null) => void; onAlterarCamada: (c: Camada) => void
   onMoverToken: (id: string, x: number, y: number) => void; onNevoa: (celulas: string[], revelar: boolean, retangulo?: { x: number; y: number; w: number; h: number }) => void
   onPing: (x: number, y: number) => void; onTokenClick: (id: string) => void; onDesenhar: (pontos: number[], id: string) => void; onCursor: (x: number, y: number) => void
@@ -429,9 +431,7 @@ export default function MapaMesa(p: Props) {
               <line x1={g.x1 * CELULA + CELULA / 2} y1={g.y1 * CELULA + CELULA / 2} x2={g.x2 * CELULA + CELULA / 2} y2={g.y2 * CELULA + CELULA / 2} stroke="#38bdf8" strokeWidth={3} strokeDasharray="8 4" />
               <g transform={`translate(${g.x2 * CELULA + CELULA}, ${g.y2 * CELULA})`}><rect x={-4} y={-16} width={150} height={24} rx={6} fill="rgba(2,6,23,0.9)" /><text x={4} y={1} fill="#7dd3fc" fontSize={12} fontWeight={700}>{g.nome}: {md.n} cél · {md.m}m</text></g></g> })}
           </svg>}
-          {p.cursores.map(c => <div key={c.id} className="pointer-events-none absolute transition-all duration-100" style={{ left: c.x, top: c.y, zIndex: 45 }}>
-            <svg width="16" height="16" viewBox="0 0 16 16"><path d="M1 1 L15 7 L8 8.5 L6 15 Z" fill="#38bdf8" stroke="#0c4a6e" /></svg>
-            <span className="ml-1 whitespace-nowrap rounded bg-black/80 px-1 text-[9px] text-sky-300">{c.nome}</span></div>)}
+          <MousesVivos loja={p.cursores} cores={p.coresCursor} />
           {p.pings.map(g => <div key={g.id} className="pointer-events-none absolute" style={{ left: g.x * CELULA, top: g.y * CELULA, width: CELULA, height: CELULA, zIndex: 50 }}>
             <div className="absolute inset-0 animate-ping rounded-full bg-amber-400/70" /><div className="absolute inset-2 rounded-full bg-amber-400" />
             <div className="absolute -bottom-5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-black/80 px-1.5 text-[10px] text-amber-300">{g.autor}</div></div>)}
@@ -570,4 +570,48 @@ function CanvasVisao({ cols, rows, largura, altura, olhos, segs, escuro, luzes }
     }
   }, [cols, rows, olhos, segs, escuro, luzes])
   return <canvas ref={ref} width={cols * R} height={rows * R} aria-hidden className="pointer-events-none absolute inset-0" style={{ width: largura, height: altura, zIndex: 18 }} />
+}
+
+/**
+ * Mouses dos outros (v0.38.2): cada um desliza até a última posição recebida (sem pular de ponto em ponto) e some quando
+ * a pessoa para de mexer. Só o transform muda a cada quadro: nada da mesa é redesenhado.
+ */
+function MousesVivos({ loja, cores }: { loja: LojaCursores; cores: Record<string, string> }) {
+  const ids = useSyncExternalStore(loja.assinar, loja.ids, loja.ids)
+  const els = useRef(new Map<string, HTMLDivElement>())
+  const pos = useRef(new Map<string, { x: number; y: number }>())
+  useEffect(() => {
+    // Anima só enquanto alguém está se mexendo: parado, o laço dorme (nada de 60 quadros por segundo à toa).
+    let raf = 0, ultimo = 0
+    const passo = (t: number) => {
+      const dt = ultimo ? Math.min(64, t - ultimo) : 16; ultimo = t
+      const k = 1 - Math.pow(0.0001, dt / 1000 * 2.2) // ~90% do caminho em ~0,12 s, igual em qualquer taxa de quadros
+      let andando = false
+      for (const id of loja.ids()) {
+        const c = loja.pegar(id), el = els.current.get(id); if (!c || !el) continue
+        const atual = pos.current.get(id) ?? { x: c.x, y: c.y }
+        const dx = c.x - atual.x, dy = c.y - atual.y, perto = Math.abs(dx) < 0.4 && Math.abs(dy) < 0.4
+        const nx = perto ? c.x : atual.x + dx * k, ny = perto ? c.y : atual.y + dy * k
+        if (!perto) andando = true
+        pos.current.set(id, { x: nx, y: ny })
+        el.style.transform = `translate3d(${nx}px, ${ny}px, 0)`
+      }
+      raf = andando ? requestAnimationFrame(passo) : 0
+      if (!andando) ultimo = 0
+    }
+    const acordar = () => { if (!raf) raf = requestAnimationFrame(passo) }
+    const parar = loja.aoMover(acordar)
+    // Quem parou de mexer fica apagadinho e depois some.
+    const t = setInterval(() => {
+      const agora = Date.now()
+      for (const id of loja.ids()) { const c = loja.pegar(id), el = els.current.get(id); if (c && el) el.style.opacity = agora - c.visto > SUMIR_MS - 1500 ? '0.35' : '1' }
+      loja.limpar(agora)
+    }, 1000)
+    return () => { parar(); clearInterval(t); cancelAnimationFrame(raf) }
+  }, [loja])
+  return <>{ids.map(id => { const c = loja.pegar(id), cor = cores[id] ?? '#38bdf8'
+    return <div key={id} ref={el => { if (el) els.current.set(id, el); else { els.current.delete(id); pos.current.delete(id) } }} data-mouse-remoto={id}
+      className="pointer-events-none absolute left-0 top-0 transition-opacity duration-500 will-change-transform" style={{ zIndex: 45, transform: `translate3d(${c?.x ?? 0}px, ${c?.y ?? 0}px, 0)` }}>
+      <svg width="18" height="18" viewBox="0 0 16 16" aria-hidden><path d="M1 1 L15 7 L8 8.5 L6 15 Z" fill={cor} stroke="#0b0a14" strokeWidth="1.2" strokeLinejoin="round" /></svg>
+      <span className="ml-2 whitespace-nowrap rounded px-1 text-[9px] font-semibold text-black" style={{ background: cor }}>{c?.nome}</span></div> })}</>
 }

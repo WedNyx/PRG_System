@@ -14,6 +14,7 @@ import { gruposDaExpressao, resultadoAssim } from '@/lib/sistemas/assimilacao'
 import { acertou, ALCANCE_CORPO, criticoBlades, distancia, gastarCusto, ordenarIniciativa, regraDeAtaque, regraDeIniciativa, rolarDano, resumoCombate, type EntradaOrdem } from '@/lib/sistemas/combate'
 import { carregarSistema } from '@/lib/nuvem/sistemasServidor'
 import { ataquePara } from '@/lib/sistemas/combateGraus'
+import { lerPermissoesMesa, pode } from '@/lib/mesa/permissoesMesa'
 import { opcoesDeDefesa, resolverDuelo, rolarAtaque, textoDuelo, type Duelo } from '@/lib/nuvem/dueloGraus'
 import { adiarNaOrdem, entrarNaOrdem, moverNaOrdem, moverPara, mudarValor, sairDaOrdem } from '@/lib/sistemas/ordemCombate'
 import { ehV8 } from '@/lib/nuvem/categorias'
@@ -36,6 +37,12 @@ async function contexto(req: NextRequest, cid: string) {
   const papel = await papelNaCampanha(cid, eu)
   if (!papel) throw new ErroApi(404, 'Campanha não encontrada.')
   return { eu, papel, admin: podeAdministrar(papel), espectador: papel === 'espectador' }
+}
+/** Desenhar e pôr áreas de efeito (v0.38.2): só com a liberação do mestre. */
+async function exigirPermissao(cid: string, eu: string, admin: boolean, qual: 'desenhar' | 'areas') {
+  if (admin) return
+  const [c] = await rest<{ combate: unknown }[]>(`prg_campanhas?select=combate&id=eq.${q(cid)}`)
+  if (!pode(lerRegrasCombate(c?.combate).permissoes[qual], eu, admin)) throw new ErroApi(403, qual === 'desenhar' ? 'O mestre ainda não liberou desenhar na mesa.' : 'O mestre ainda não liberou as áreas de efeito.')
 }
 /** Com a sessão fechada, só o mestre (e co-mestre) entra na mesa. */
 async function exigirSessaoAberta(cid: string, admin: boolean) {
@@ -221,7 +228,7 @@ export const GET = rota<Ctx>(async (req, { params }) => {
     rest<unknown[]>(`prg_mesa_eventos?select=${EVENTO}&campanha_id=eq.${q(cid)}&${vis}&order=id.desc&limit=80`),
     // v0.37.1: junto vão a moldura e o estilo de dados de cada um (só isso do visual).
     rest<{ aventureiro: Record<string, unknown> | null }[]>(`prg_campanha_membros?select=aventureiro_id,papel,aventureiro:prg_public_adventurers(apelido,avatar,visual)&campanha_id=eq.${q(cid)}`)
-      .then(ms => ms.map(m => { if (!m.aventureiro) return m; const { visual, ...a } = m.aventureiro; const v = limparVisual(visual); return { ...m, aventureiro: { ...a, moldura: v.moldura ?? null, dado: v.dado ?? null } } })),
+      .then(ms => ms.map(m => { if (!m.aventureiro) return m; const { visual, ...a } = m.aventureiro; const v = limparVisual(visual); return { ...m, aventureiro: { ...a, moldura: v.moldura ?? null, dado: v.dado ?? null, cursor: v.cursor ?? null } } })),
     rest(`prg_fichas?select=id,nome,dono_id,npc&campanha_id=eq.${q(cid)}&status=eq.ativa${admin ? '' : `&dono_id=eq.${q(eu)}&npc=eq.false`}&limit=200`),
   ])
   // Tokens ligados a fichas mostram a vida da ficha (ela é quem manda).
@@ -504,6 +511,7 @@ export const POST = rota<Ctx>(async (req, { params }) => {
       return ok({ ok: true })
     }
     case 'desenho': {
+      await exigirPermissao(cid, eu, admin, 'desenhar')
       const c = await cenaDaCampanha(cid, b.cenaId)
       const pontos = normalizarPontos(b.pontos)
       if (!pontos || !corValida(b.cor)) throw new ErroApi(400, 'Desenho inválido.')
@@ -522,6 +530,7 @@ export const POST = rota<Ctx>(async (req, { params }) => {
       const atuais = lerAreasEfeito((c as unknown as { areas_efeito?: unknown }).areas_efeito, c.grid_cols, c.grid_rows)
       let novas = atuais
       if (b.acao === 'area_criar') {
+        await exigirPermissao(cid, eu, admin, 'areas')
         const a = normalizarAreaEfeito(b.area, c.grid_cols, c.grid_rows)
         if (!a) throw new ErroApi(400, 'Área inválida.')
         if (atuais.length >= MAX_AREAS_POR_CENA) throw new ErroApi(400, `Máximo de ${MAX_AREAS_POR_CENA} áreas na cena. Tire alguma antes.`)
@@ -654,8 +663,10 @@ export const POST = rota<Ctx>(async (req, { params }) => {
       exigirAdmin(admin)
       const [atual] = await rest<{ combate: unknown }[]>(`prg_campanhas?select=combate&id=eq.${q(cid)}`)
       const antes = lerRegrasCombate(atual?.combate)
-      const combate = lerRegrasCombate({ acerto: b.acerto ?? antes.acerto, morte: b.morte ?? antes.morte })
+      // v0.38.2: as permissões (desenhar, áreas) vão junto; mudar uma não apaga as outras regras.
+      const combate = lerRegrasCombate({ acerto: b.acerto ?? antes.acerto, morte: b.morte ?? antes.morte, permissoes: b.permissoes !== undefined ? lerPermissoesMesa(b.permissoes) : antes.permissoes })
       await rest(`prg_campanhas?id=eq.${q(cid)}`, { method: 'PATCH', body: JSON.stringify({ combate }) })
+      if (JSON.stringify(combate.permissoes) !== JSON.stringify(antes.permissoes)) await avisarMesa(cid, eu, '🔐 O mestre mudou quem pode desenhar na mesa e pôr áreas de efeito.')
       if (combate.acerto !== antes.acerto) await avisarMesa(cid, eu, combate.acerto === 'automatico' ? '⚔️ Combate: o dano dos ataques agora sai automaticamente.' : '⚔️ Combate: o mestre confirma cada dano antes de aplicar.')
       if (combate.morte !== antes.morte) await avisarMesa(cid, eu, combate.morte === 'desligado' ? '💀 Regra “à beira da morte” desligada: vida 0 não faz testes.'
         : combate.morte === 'desesperadas' ? '💀 À beira da morte: testes contra a morte + ⚠️ Medidas desesperadas (falhas futuras em troca de agir agora).' : '💀 À beira da morte: quem chega a 0 faz testes contra a morte no turno.')

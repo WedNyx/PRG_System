@@ -2,6 +2,7 @@
  * Aparência personalizada de cada perfil (v0.32.9): tema, foto de fundo, cor principal, cartões, fonte e tamanho.
  * Fica salva no perfil (coluna prg_public_adventurers.visual) e numa cópia local para aplicar antes de desenhar a página.
  */
+import { corCursorValida } from './mesa/cursores'
 import { imagemDaPlataforma } from './imagens'
 import { TEMA_PADRAO, TEMAS, type Tema } from './tema'
 import { ehMoldura } from './molduras'
@@ -37,6 +38,8 @@ export type Visual = {
   moldura?: string
   /** Aparência dos dados (v0.37.1): quem rola usa o seu; na mesa todos veem. */
   dado?: string
+  /** Cor do seu mouse na mesa (v0.38.2), uma das CORES_CURSOR. */
+  cursor?: string
 }
 
 export const FONTES: { id: Fonte; nome: string; descricao: string }[] = [
@@ -77,6 +80,7 @@ export function limparVisual(v: unknown): Visual {
   if (o.efeitos === 'leves') r.efeitos = 'leves'
   if (ehMoldura(o.moldura)) r.moldura = o.moldura
   if (ehEstiloDado(o.dado)) r.dado = o.dado
+  if (corCursorValida(o.cursor)) r.cursor = o.cursor
   return r
 }
 

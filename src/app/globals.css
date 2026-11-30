@@ -533,7 +533,8 @@ html:not([style*="--fundo-desfoque"]) .fundo-tema::before { filter: none; transf
 html[data-movimento="reduzido"] *, html[data-movimento="reduzido"] *::before, html[data-movimento="reduzido"] *::after {
   animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; scroll-behavior: auto !important;
 }
-html[data-efeitos="leves"] { --vidro: 0px; --cartao-alfa: 0.97; }
+/* v0.38.1: seletor mais forte para valer também nos temas (eles definem --cartao-alfa em :root:not([data-tema]) e [data-tema=…]). Sem vidro, o fundo quase opaco mantém o texto legível. */
+:root[data-efeitos="leves"][data-efeitos] { --vidro: 0px; --cartao-alfa: 0.97; }
 html[data-efeitos="leves"] :is([class*="rounded-2xl"], [class*="rounded-3xl"])[class*="bg-(--s-"] { box-shadow: none; }
 html[data-efeitos="leves"] :is([class*="bg-(--a-7652ac)"], [class*="bg-(--a-7654bb)"], [class*="bg-(--a-7853b4)"]) { box-shadow: none; background-image: none; }
 
@@ -782,3 +783,7 @@ html[data-movimento="reduzido"] .constelacao-pronto .constelacao-forma { animati
 @keyframes moldura-flutuar { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1.6px); } }
 @media (prefers-reduced-motion: reduce) { .moldura-arte * { animation: none !important; } }
 html[data-movimento="reduzido"] .moldura-arte * { animation: none !important; }
+
+/* Mesa leve (v0.38.1): sem animações contínuas nem sombras grandes na mesa; o resto já cai em “efeitos leves”. */
+html[data-mesa-leve] :is(.prg-vez, .prg-sua-vez, .prg-sino) { animation: none !important; }
+html[data-mesa-leve] [class*="shadow-["] { box-shadow: none !important; }

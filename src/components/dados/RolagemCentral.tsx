@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom'
 import { detectarCritico } from '@/lib/dice'
 import { somCritico, somFalha, somRolagem } from '@/lib/sons'
 import { detalheDaRolagem, notacao3D } from '@/lib/dados3d'
-import { lerPreferencias, movimentoReduzido, usePreferencias } from '@/lib/preferencias'
+import { aparelhoForte, dados3dAtivos, lerPreferencias, mesaLeve, movimentoReduzido, usePreferencias } from '@/lib/preferencias'
 import { colorsetDe, estiloDado, imagemTextura, PASTA_DADOS3D, type EstiloDado } from '@/lib/estilosDados'
 import { visualGuardado } from '@/lib/visual'
 import { aventureiroAtual } from '@/lib/nuvem/cliente'
@@ -23,6 +23,11 @@ export type Rolagem = {
   privada?: boolean
   /** Estilo dos dados de quem rolou (v0.37.1). Sem ele, usa o do perfil deste aparelho. */
   dado?: string | null
+  /**
+   * Discreto (v0.38.1): cartão pequeno no canto, sem escurecer a tela nem dados 3D, e que nunca bloqueia toques.
+   * Usado na mesa quando a pessoa está com a ficha aberta (as rolagens dos outros não atrapalham a leitura).
+   */
+  discreto?: boolean
 }
 
 /** Estilo dos dados do perfil escolhido neste aparelho (Perfil › Aparência). */
@@ -54,7 +59,8 @@ const RolagemCentral = forwardRef<RolagemCentralHandle, { som?: boolean }>(funct
 
   // Vai direto para o <body>: assim fica no meio da tela mesmo dentro de painéis com efeitos (blur, transform).
   const noNavegador = useSyncExternalStore(() => () => {}, () => true, () => false)
-  const dados3d = usePreferencias().dados3d
+  // v0.38.1: na “Mesa leve” os dados 3D não carregam (o motor 3D é o que mais pesa em aparelhos simples).
+  const dados3d = dados3dAtivos(usePreferencias())
 
   useEffect(() => {
     // Sem "Dados 3D" (Perfil › Jogabilidade), nem baixa o motor: ele nunca era usado mesmo assim (só a rolagem
@@ -67,7 +73,7 @@ const RolagemCentral = forwardRef<RolagemCentralHandle, { som?: boolean }>(funct
         const { default: DiceBox } = await import('@3d-dice/dice-box-threejs')
         const b = new DiceBox('#' + id, {
           // Texturas (mármore, estrelas, dragão…) ficam em /assets/dados3d/textures (v0.37.1).
-          assetPath: PASTA_DADOS3D, sounds: false, shadows: true, light_intensity: 0.9, gravity_multiplier: 400, baseScale: 110, strength: 1,
+          assetPath: PASTA_DADOS3D, sounds: false, shadows: aparelhoForte(), light_intensity: 0.9, gravity_multiplier: 400, baseScale: 110, strength: 1,
           theme_customColorset: colorsetDe(estiloDado('ametista')),
         }) as unknown as DiceBox
         await b.initialize()
@@ -111,12 +117,13 @@ const RolagemCentral = forwardRef<RolagemCentralHandle, { som?: boolean }>(funct
         setFase('cartao')
         if (critico === 'critico') {
           if (comSom) somCritico()
-          if (pref.confetes && !movimentoReduzido()) void import('canvas-confetti').then(({ default: confetti }) => confetti({ particleCount: 140, spread: 80, origin: { y: 0.55 }, colors: ['#b99bff', '#ed9cd8', '#fbbf24', '#ffffff'] }))
+          if (pref.confetes && !mesaLeve(pref) && !movimentoReduzido()) void import('canvas-confetti').then(({ default: confetti }) => confetti({ particleCount: 140, spread: 80, origin: { y: 0.55 }, colors: ['#b99bff', '#ed9cd8', '#fbbf24', '#ffffff'] }))
         } else if (critico === 'falha' && comSom) somFalha()
         timers.current.push(setTimeout(() => { if (minha === rodada.current) fechar() }, TEMPO_CARTAO))
       }
       const notacao = notacao3D(r.expressao, r.resultados)
-      if (box.current && notacao && pref.dados3d) {
+      if (r.discreto) { mostrou = true; setFase('cartao'); timers.current.push(setTimeout(() => { if (minha === rodada.current) fechar() }, 3200)); return }
+      if (box.current && notacao && dados3dAtivos(pref)) {
         try {
           const b = box.current
           b.clearDice()
@@ -138,14 +145,22 @@ const RolagemCentral = forwardRef<RolagemCentralHandle, { som?: boolean }>(funct
   const est = estiloDado(atual?.dado)
   if (!noNavegador) return null
   return createPortal(<>
-    {/* Fundo: escurece e brilha no centro enquanto rola; toque fecha. */}
-    <div aria-hidden onClick={fechar} className={'fixed inset-0 z-[60] transition-opacity duration-300 ' + (fase === 'nada' ? 'pointer-events-none opacity-0' : 'opacity-100')}
+    {/* Fundo: escurece e brilha no centro enquanto rola. v0.38.1: nunca bloqueia toques (antes, cada rolagem de alguém
+        travava a tela inteira, até a ficha aberta). Fecha tocando no cartão ou com Esc. */}
+    <div aria-hidden className={'pointer-events-none fixed inset-0 z-[60] transition-opacity duration-300 ' + (fase === 'nada' || atual?.discreto ? 'opacity-0' : 'opacity-100')}
       style={{ background: 'radial-gradient(circle at 50% 50%, rgba(118,84,187,.35), rgba(5,4,12,.55) 55%, rgba(5,4,12,.7))' }} />
     {/* Área onde os dados 3D caem: um quadrado no meio da tela. */}
     <div aria-hidden className="pointer-events-none fixed inset-0 z-[61] flex items-center justify-center">
       <div id={id} className="relative mb-[22vh] h-[min(88vw,56vh,520px)] w-[min(88vw,56vh,520px)]" />
     </div>
-    {fase === 'cartao' && atual && <div className="pointer-events-none fixed inset-0 z-[62] flex items-center justify-center p-4 pt-[34vh]"><div role="status" aria-live="polite" onClick={fechar}
+    {fase === 'cartao' && atual?.discreto && <div role="status" aria-live="polite" data-rolagem-discreta
+      className="prg-pop pointer-events-none fixed left-3 top-14 z-[70] w-[min(18rem,calc(100vw-1.5rem))] rounded-2xl border border-(--a-8b6cba) bg-(--s-19172c)/95 px-3 py-2 text-sm shadow-xl">
+      <p className="truncate text-xs text-(--a-c4b6d4)">🎲 {atual.quem && <strong className="text-(--a-e4d3ff)">{atual.quem}</strong>}{atual.quem && atual.rotulo && ' · '}{atual.rotulo}{atual.privada && ' 🔒'}</p>
+      <p className="flex items-baseline gap-2"><strong className={'text-2xl tabular-nums ' + (critico === 'critico' ? 'text-amber-300' : critico === 'falha' ? 'text-red-300' : 'text-white')}>{atual.total}</strong>
+        <span className="truncate font-mono text-[11px] text-(--a-9d8db0)">{atual.expressao} [{atual.resultados.slice(0, 12).join(', ')}{atual.resultados.length > 12 ? '…' : ''}]</span></p>
+      {atual.nota && <p className="truncate text-[11px] font-semibold text-(--a-ed9cd8)">{atual.nota}</p>}
+    </div>}
+    {fase === 'cartao' && atual && !atual.discreto && <div className="pointer-events-none fixed inset-0 z-[62] flex items-center justify-center p-4 pt-[34vh]"><div role="status" aria-live="polite" onClick={fechar}
       className="prg-pop pointer-events-auto w-full max-w-[420px] cursor-pointer rounded-3xl border border-(--a-8b6cba) bg-(--s-19172c)/95 p-5 text-center shadow-[0_0_60px_#7654bb88]">
       {(atual.rotulo || atual.quem) && <p className="text-sm text-(--a-c4b6d4)">
         {atual.quem && <span className="font-semibold text-(--a-e4d3ff)">{atual.quem}</span>}{atual.quem && atual.rotulo && ' · '}{atual.rotulo}{atual.privada && ' 🔒'}</p>}

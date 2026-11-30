@@ -27,6 +27,20 @@ export function versaoValida(versao: string): boolean {
 
 export const VERSOES: Versao[] = [
   {
+    versao: '0.38.1', data: '2026-12-01',
+    titulo: 'Mesa mais leve, mouses coloridos e fluidos, e permissões de desenho',
+    itens: [
+      'Nova “⚡ Mesa leve”: sem dados 3D, confetes, vidro desfocado, sombras grandes e animações contínuas. Liga sozinha em celulares e computadores mais simples, e qualquer um pode ligar ou desligar no botão ⚡ do topo da mesa ou em Perfil › Jogabilidade.',
+      'Os dados 3D ficaram mais leves: as sombras só aparecem em aparelhos fortes. Nos testes, a animação ficou com quase o dobro de quadros.',
+      'A mesa não redesenha tudo quando nada mudou desde a última atualização. A lista de fichas também não recarrega a cada mensagem do chat, só quando algo do combate muda.',
+      'Mouses mais fluidos: os mouses dos outros deslizam até a posição nova em vez de pular, param no lugar certo e somem quando a pessoa para de mexer. Também deixaram de redesenhar a mesa inteira a cada movimento.',
+      'Cada um escolhe a cor do próprio mouse no botão 🖱️ do topo da mesa (fica salva no perfil). Sem escolha, cada pessoa ganha uma cor fixa.',
+      'Desenhar no mapa e pôr áreas de efeito agora precisam da liberação do mestre (Painel do mestre › Regras): para todos os jogadores ou só para alguns. O mestre e o co-mestre sempre podem.',
+      'Rolagens não atrapalham mais: a tela não trava enquanto alguém rola. Com a ficha aberta na mesa, as rolagens dos outros aparecem num cartão pequeno no canto, e as suas aparecem só uma vez, dentro da ficha.',
+      'Graus de dado (N.O.V.A): o botão de rolar de cada vivência rola junto o dado do atributo dela (ex.: Físico d8 + luta corporal d6) e diz quanto saiu em cada um.',
+    ],
+  },
+  {
     versao: '0.38.0', data: '2026-11-30',
     titulo: 'Combate do N.O.V.A na mesa: curta e longa distância, defesas e lutar de volta',
     itens: [

@@ -46,6 +46,8 @@ r=await call(M,'GET',`mesa/${cid}?historico=1&personagem=calam`); check('histór
 r=await mesa(J,{acao:'iniciativa',iniciativa:[]}); check('jogador não controla iniciativa', r.s===403, r)
 r=await mesa(M,{acao:'iniciativa',iniciativa:[{nome:'Bandido',valor:8},{nome:'Calamity',valor:17}],turno:1,rodada:2}); check('iniciativa ordenada', r.d.mesa.iniciativa[0].nome==='Calamity' && r.d.mesa.turno===1, r)
 // desenhos
+// v0.38.1: desenhar precisa da liberação do mestre.
+await mesa(M,{acao:'combate_config',permissoes:{desenhar:{todos:true},areas:{todos:true}}})
 r=await mesa(J,{acao:'desenho',cenaId:c1,cor:'#38bdf8',pontos:[1,2,30,40]}); check('jogador desenha', r.s===201, r)
 const idTraco='5a5a5a5a-1111-4222-8333-444455556666'
 r=await mesa(J,{acao:'desenho',cenaId:c1,id:idTraco,cor:'#38bdf8',pontos:[5,5,9,9]}); check('desenho com id do aparelho (v0.13.1: aparece na hora)', r.s===201, r)

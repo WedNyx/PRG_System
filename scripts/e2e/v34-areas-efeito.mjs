@@ -10,6 +10,8 @@ await call(M,'POST','mesa/'+cid,{acao:'sessao',aberta:true})
 const mesa=(q,b)=>call(q,'POST','mesa/'+cid,b)
 r=await mesa(M,{acao:'cena_criar',nome:'Ponte',grid_cols:20,grid_rows:20}); let cena=r.d.cena.id
 r=await call(M,'GET','mesa/'+cid); cena=r.d.cenaAtiva?.id ?? cena; if(!r.d.cenaAtiva) await mesa(M,{acao:'cena_ativar',cenaId:cena})
+// v0.38.1: áreas de efeito precisam da liberação do mestre.
+await mesa(M,{acao:'combate_config',permissoes:{areas:{todos:true}}})
 
 r=await mesa(J,{acao:'area_criar',cenaId:cena,area:{forma:'circulo',x:5.5,y:5.5,metros:6,cor:'#38bdf8',nome:'Bola de fogo'}})
 check('jogador coloca uma área no mapa', r.s===200 && r.d.areas?.length===1 && r.d.areas[0].nome==='Bola de fogo', r)

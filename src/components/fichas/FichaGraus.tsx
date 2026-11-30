@@ -3,7 +3,8 @@
 import { useState } from 'react'
 import { BookOpen, Dice5, Plus, Sparkles, Trash2 } from 'lucide-react'
 import type { DadosFicha, Sistema } from '@/lib/sistemas/tipos'
-import { dadoDoGrau, expressaoGraus, grauValido, linhaDaTabela, opcoesDeGrau, rotuloGrau } from '@/lib/sistemas/graus'
+import { dadoDoGrau, degrauDoGrau, estiloGrau, expressaoGraus, grauValido, linhaDaTabela, opcoesDeGrau, rotuloGrau } from '@/lib/sistemas/graus'
+import type { GrausDef } from '@/lib/sistemas/tipos'
 import { rolarExpressao } from '@/lib/dice'
 
 /**
@@ -29,22 +30,57 @@ function destaqueDe(s: Sistema, d: DadosFicha) {
 /** Texto guardado pelo resultado de uma tabela (ex.: efeito do dado especial). */
 const efeitoGuardado = (s: Sistema, d: DadosFicha) => s.tabelas?.map(t => t.campo ? String(d.campos[t.campo] ?? '').trim() : '').find(Boolean) ?? ''
 
+/** Contorno de cada forma de dado (viewBox 0 0 40 40). */
+const FORMAS: Record<string, string> = {
+  triangulo: '20,3 37,34 3,34', quadrado: '6,6 34,6 34,34 6,34', losango: '20,2 38,20 20,38 2,20',
+  estrela: '20,2 25,14 38,15 28,23 31,37 20,29 9,37 12,23 2,15 15,14', pentagono: '20,2 38,15 31,37 9,37 2,15', hexagono: '20,2 36,11 36,29 20,38 4,29 4,11',
+}
+/**
+ * Selo do dado (v0.38.0): forma + cor de cada dado e pontinhos com o degrau (d4 = 1 … d12 = 5),
+ * para comparar atributos e vivências de longe. `v` é o grau guardado (0 = sem grau; rola o dado do zero, se houver).
+ */
+export function SeloGrau({ v, g, tamanho = 'g' }: { v: number; g: GrausDef; tamanho?: 'g' | 'p' }) {
+  const dado = dadoDoGrau(v, g), e = estiloGrau(v > 0 ? v : null), degrau = degrauDoGrau(v, g), total = g.lados.length
+  const grande = tamanho === 'g'
+  return <span className={'ficha-selo-grau inline-flex shrink-0 flex-col items-center ' + (grande ? 'gap-1' : 'gap-0.5')} data-grau-dado={v} title={dado ? `d${dado}${v > 0 ? ` (${degrau}º de ${total})` : ' (sem grau)'}` : 'Sem grau'}>
+    <svg viewBox="0 0 40 40" aria-hidden="true" className={grande ? 'h-12 w-12' : 'h-6 w-6'}>
+      {e.forma === 'circulo' ? <circle cx="20" cy="20" r="16" fill="none" stroke={e.cor} strokeWidth="2" strokeDasharray="4 3" />
+        : <polygon points={FORMAS[e.forma]} fill={e.cor + '2e'} stroke={e.cor} strokeWidth="2.2" strokeLinejoin="round" />}
+      {/* No selo pequeno (ao lado do seletor, que já mostra o dado) fica só a forma cheia: o texto não caberia. */}
+      {grande ? <text x="20" y={e.forma === 'triangulo' ? 28 : 24.5} textAnchor="middle" fontSize={String(dado ?? '').length > 1 ? 10 : 11} fontWeight="900" fill={v > 0 ? e.cor : '#d1d5db'} fontFamily="ui-sans-serif, system-ui">{dado ? 'd' + dado : '—'}</text>
+        : v > 0 && e.forma !== 'circulo' && <polygon points={FORMAS[e.forma]} fill={e.cor} transform="translate(20 20) scale(.55) translate(-20 -20)" />}
+    </svg>
+    {grande && total > 1 && <span className="flex gap-0.5" aria-hidden="true">{Array.from({ length: total }, (_, i) => <span key={i} className="h-1.5 w-1.5 rounded-full" style={{ background: i < degrau ? e.cor : '#ffffff22' }} />)}</span>}
+  </span>
+}
+/** Texto curto do dado com o símbolo (para seletores e para a nota da rolagem). */
+const marcaGrau = (v: number, g: GrausDef) => { const d = dadoDoGrau(v, g); return d ? `${estiloGrau(v > 0 ? v : null).marca} d${d}` : '—' }
+
+/** Legenda com todos os dados do sistema, do menor ao maior. */
+export function LegendaGraus({ g }: { g: GrausDef }) {
+  return <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-(--s-171325) px-3 py-2 text-xs" data-legenda-graus aria-label="Do menor ao maior dado">
+    <span className="text-(--a-a998bd)">Menor</span>
+    {g.lados.map(l => <span key={l} className="inline-flex items-center gap-1 font-bold" style={{ color: estiloGrau(l).cor }}><span aria-hidden>{estiloGrau(l).marca}</span>d{l}</span>)}
+    <span className="text-(--a-a998bd)">Maior</span>
+  </div>
+}
+
 export function AtributosGraus({ s, d, onChange, somenteLeitura, mostrar }: { s: Sistema; d: DadosFicha; onChange: (d: DadosFicha) => void; somenteLeitura: boolean; mostrar: Mostrar }) {
   const g = s.graus!, destaque = destaqueDe(s, d), efeito = efeitoGuardado(s, d)
-  return <div className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
+  return <><LegendaGraus g={g} /><div className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
     {s.atributos.map(a => {
       const v = grauValido(d.atributos[a.id] ?? a.padrao, g), dado = dadoDoGrau(v, g), ops = opcoesDeGrau(g).filter(o => o >= a.min && o <= a.max)
       return <div key={a.id} className={'ficha-dado rounded-xl border p-3 text-center ' + (destaque === a.id ? 'border-(--ficha-acento) shadow-[0_0_16px_#a855f733]' : 'border-(--ficha-borda)') + ' bg-(--s-171325)'}>
-        <div aria-hidden="true" className="ficha-dado-emblema mx-auto mb-2 flex h-12 w-12 items-center justify-center text-sm font-black text-(--ficha-acento)">{dado ? 'd' + dado : '—'}</div>
+        <div className="ficha-dado-selo mx-auto mb-2 flex justify-center"><SeloGrau v={v} g={g} /></div>
         <p className="font-semibold">{a.nome}{destaque === a.id && <span className="ml-1 text-xs text-amber-200" title="Atributo em destaque">✦</span>}</p>
         <select aria-label={'Grau de ' + a.nome} value={v} disabled={somenteLeitura} onChange={e => onChange({ ...d, atributos: { ...d.atributos, [a.id]: Number(e.target.value) } })} className={sel + ' mt-2 w-full text-center text-lg'}>
-          {ops.map(o => <option key={o} value={o}>{rotuloGrau(o, g)}</option>)}</select>
+          {ops.map(o => <option key={o} value={o}>{o > 0 ? estiloGrau(o).marca + ' ' : ''}{rotuloGrau(o, g)}</option>)}</select>
         {dado && <button type="button" onClick={() => void mostrar('1d' + dado, a.nome + ' (d' + dado + ')', destaque === a.id && efeito ? () => '✦ Dado especial: ' + efeito : undefined)} aria-label={'Rolar ' + a.nome}
           className="mt-2 inline-flex items-center gap-1 rounded-lg bg-(--s-34294f) px-2.5 py-1 text-xs hover:bg-(--s-4b3a6e)"><Dice5 size={14} /> Rolar</button>}
         {a.dica && <p className="mt-2 text-left text-[11px] leading-snug text-(--a-a998bd)">{a.dica}</p>}
       </div>
     })}
-  </div>
+  </div></>
 }
 
 /** Perícias em graus (as do sistema e, se o sistema deixar, as que o jogador cria) e o teste combinado. */
@@ -73,7 +109,12 @@ export function PericiasGraus({ s, d, onChange, somenteLeitura, mostrar }: { s: 
     const a = s.atributos.find(x => x.id === atr), pe = lista.find(x => x.id === per)
     const va = a ? grauValido(d.atributos[a.id] ?? a.padrao, g) : null
     const expr = expressaoGraus(va, pe ? valor(pe.id) : null, bonus, g); if (!expr) return
-    void mostrar(expr, [a?.nome, pe?.nome].filter(Boolean).join(' + ') || 'Teste', a && a.id === destaque && efeito ? () => '✦ Dado especial: ' + efeito : undefined)
+    // v0.38.0: a nota diz qual dado deu quanto (o do atributo vem primeiro na expressão, o da vivência depois).
+    const partes = [a && va !== null && dadoDoGrau(va, g) ? { nome: a.nome, v: va } : null, pe && dadoDoGrau(valor(pe.id), g) ? { nome: pe.nome, v: valor(pe.id) } : null].filter((x): x is { nome: string; v: number } => !!x)
+    void mostrar(expr, [a?.nome, pe?.nome].filter(Boolean).join(' + ') || 'Teste', r => [
+      partes.length > 1 ? partes.map((x, i) => `${estiloGrau(x.v > 0 ? x.v : null).marca} ${x.nome} (d${dadoDoGrau(x.v, g)}): ${r.resultados[i] ?? '?'}`).join(' · ') : null,
+      a && a.id === destaque && efeito ? '✦ Dado especial: ' + efeito : null,
+    ].filter(Boolean).join(' · ') || null)
   }
   return <>
     <section className={card}>
@@ -81,9 +122,9 @@ export function PericiasGraus({ s, d, onChange, somenteLeitura, mostrar }: { s: 
       <p className="mb-3 text-xs text-(--a-a998bd)">Escolha o atributo e, se der, uma {tituloPer.toLowerCase().replace(/s$/, '')}: os dois dados rolam juntos e somam.</p>
       <div className="flex flex-wrap items-end gap-2">
         <label className="text-xs">Atributo<select value={atr} onChange={e => setAtr(e.target.value)} className={sel + ' mt-1 block'}>
-          {s.atributos.map(a => <option key={a.id} value={a.id}>{a.nome} ({rotuloGrau(grauValido(d.atributos[a.id] ?? a.padrao, g), g)})</option>)}</select></label>
+          {s.atributos.map(a => <option key={a.id} value={a.id}>{a.nome} ({marcaGrau(grauValido(d.atributos[a.id] ?? a.padrao, g), g)})</option>)}</select></label>
         <label className="text-xs">{tituloPer.replace(/s$/, '')}<select value={per} onChange={e => setPer(e.target.value)} className={sel + ' mt-1 block max-w-[11rem]'}>
-          <option value="">Nenhuma</option>{lista.filter(x => valor(x.id) > 0).map(x => <option key={x.id} value={x.id}>{x.nome} (d{valor(x.id)})</option>)}</select></label>
+          <option value="">Nenhuma</option>{lista.filter(x => valor(x.id) > 0).map(x => <option key={x.id} value={x.id}>{x.nome} ({marcaGrau(valor(x.id), g)})</option>)}</select></label>
         <label className="text-xs">Bônus<input type="number" value={bonus} onChange={e => setBonus(Math.max(-99, Math.min(99, Number(e.target.value) || 0)))} className={sel + ' mt-1 block w-16 text-center'} /></label>
         <button type="button" onClick={testar} className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-(--a-7654bb) px-3 py-1.5 text-sm font-semibold"><Dice5 size={15} /> Rolar</button>
       </div>
@@ -91,13 +132,15 @@ export function PericiasGraus({ s, d, onChange, somenteLeitura, mostrar }: { s: 
     <section className={card}>
       <h2 className={titulo}>{tituloPer}</h2>
       <p className="mb-3 text-xs text-(--a-a998bd)">Escolha o grau de cada uma{p.livres ? ' e crie as suas' : ''}. Sem grau = o personagem não tem.</p>
+      <LegendaGraus g={g} />
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         {lista.map(x => { const v = valor(x.id)
           return <div key={x.id} className="rounded-lg bg-(--s-171325) px-3 py-2">
             <div className="flex items-center gap-2">
+              <SeloGrau v={v} g={g} tamanho="p" />
               <span className="min-w-0 flex-1 truncate text-sm">{x.nome}</span>
               <select aria-label={'Grau de ' + x.nome} value={ops.includes(v) ? v : 0} disabled={somenteLeitura} onChange={e => onChange({ ...d, pericias: { ...d.pericias, [x.id]: Number(e.target.value) } })} className={sel}>
-                {!ops.includes(0) && <option value={0}>—</option>}{ops.map(o => <option key={o} value={o}>{o ? 'd' + o : '—'}</option>)}</select>
+                {!ops.includes(0) && <option value={0}>—</option>}{ops.map(o => <option key={o} value={o}>{o ? estiloGrau(o).marca + ' d' + o : '—'}</option>)}</select>
               {v > 0 && <button type="button" onClick={() => void mostrar('1d' + v, x.nome + ' (d' + v + ')')} aria-label={'Rolar ' + x.nome} className="shrink-0 rounded-lg bg-(--s-34294f) px-2 py-1.5 hover:bg-(--s-4b3a6e)"><Dice5 size={16} aria-hidden /></button>}
               {x.minha && !somenteLeitura && <button type="button" onClick={() => tirar(x.id)} aria-label={'Tirar ' + x.nome} className="shrink-0 rounded-lg p-1.5 text-red-200 hover:bg-(--s-34294f)"><Trash2 size={14} /></button>}
             </div>

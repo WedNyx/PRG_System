@@ -29,6 +29,8 @@ export type ResumoCombate = {
   iniciativa: number
   /** Sistemas de parada: quantos dados a iniciativa rola. */
   iniciativaDados?: number
+  /** Graus de dado (v0.37.10): o dado do atributo e o da vivência que a iniciativa rola. */
+  iniciativaGraus?: { atr: number; per: number | null }
   recursos: { id: string; nome: string; atual: number; max: number | null }[]
   /** Transformação ativa (v0.38.0): o token na mesa troca de imagem e mostra a forma; os golpes dela entram nos ataques. */
   forma?: { id: string; nome: string; nivel?: NivelForma; imagem: string | null }
@@ -82,18 +84,26 @@ export function resumoCombate(s: Sistema, bruto: unknown): ResumoCombate {
     return { vida, defesa: null, ataques, testes, testePadrao: melhor?.id ?? null, recursos, iniciativa: 0, iniciativaDados: Math.max(1, v('REA')), ...forma }
   }
   // Graus de dado (v0.35.6): atributo + perícia (cada um com o seu dado), como no teste da ficha.
+  // v0.37.10 (feedback do GodGamer): perícia/vivência ligada a um atributo só combina com ele (antes saía “Psicológico + luta corporal”),
+  // e a iniciativa usa os dados da ficha (vivência “Iniciativa” + o atributo dela) em vez de um dado fixo.
   if (s.rolagem === 'graus' && s.graus) {
     const g = s.graus
     const pericias = [...(s.pericias?.lista ?? []), ...(d.periciasExtras ?? [])].filter(p => (Number(d.pericias[p.id]) || 0) > 0)
     const atr = (id: string, padrao: number) => grauValido(d.atributos[id] ?? padrao, g)
+    const atributosDe = (p: { atributo?: string }) => { const ids = (p.atributo ?? '').split('/').filter(Boolean); const l = s.atributos.filter(a => ids.includes(a.id)); return l.length ? l : s.atributos }
     const testes: Teste[] = [
-      ...s.atributos.flatMap(a => pericias.map(p => ({ id: `combo:${a.id}:${p.id}`, nome: `${a.nome} + ${p.nome}`, valor: 0, graus: { atr: atr(a.id, a.padrao), per: Number(d.pericias[p.id]) || 0 } }))),
+      ...pericias.flatMap(p => atributosDe(p).map(a => ({ id: `combo:${a.id}:${p.id}`, nome: `${a.nome} + ${p.nome}`, valor: 0, graus: { atr: atr(a.id, a.padrao), per: Number(d.pericias[p.id]) || 0 } }))),
       ...s.atributos.map(a => ({ id: 'atributo:' + a.id, nome: a.nome, valor: 0, graus: { atr: atr(a.id, a.padrao), per: null } })),
     ]
     const forca = (t: Teste) => (t.graus?.atr ?? 0) + (t.graus?.per ?? 0)
-    const luta = testes.filter(t => ATAQUE.test(t.nome)).sort((a, b) => forca(b) - forca(a))[0]
+    const luta = testes.filter(t => t.id.startsWith('combo:') && ATAQUE.test(t.nome.split(' + ').slice(1).join(' + '))).sort((a, b) => forca(b) - forca(a))[0]
     const melhor = luta ?? testes.filter(t => t.id.startsWith('atributo:')).sort((a, b) => forca(b) - forca(a))[0]
-    return { vida, defesa, ataques, testes, testePadrao: melhor?.id ?? null, recursos, iniciativa: 0, ...forma }
+    // Iniciativa: a vivência “Iniciativa” (ou “Reflexos”) com o atributo dela; sem isso, o atributo de agilidade/reflexo ou o primeiro.
+    const perIni = pericias.find(p => /iniciativa/i.test(p.id + ' ' + p.nome)) ?? pericias.find(p => /reflexo/i.test(p.id + ' ' + p.nome))
+    const iniTeste = perIni ? testes.filter(t => t.id.startsWith('combo:') && t.id.endsWith(':' + perIni.id)).sort((a, b) => forca(b) - forca(a))[0] : undefined
+    const atrIni = s.atributos.find(x => /^(DES|DEX|AGI|REF)/i.test(x.id) || /destreza|agilidade|reflexo/i.test(x.nome)) ?? s.atributos[0]
+    const iniciativaGraus = iniTeste?.graus ?? (atrIni ? { atr: atr(atrIni.id, atrIni.padrao), per: null } : undefined)
+    return { vida, defesa, ataques, testes, testePadrao: melhor?.id ?? null, recursos, iniciativa: 0, ...(iniciativaGraus ? { iniciativaGraus } : {}), ...forma }
   }
   const parada = s.rolagem === 'parada'
   // v0.37.8: transformado, os testes usam os atributos da forma (dados da parada, modificador ou valor).
@@ -280,10 +290,10 @@ export function gastarCusto(d: Record<string, unknown>, recurso: string, custo: 
 }
 
 /** Rolagem de iniciativa no sistema: d20 + bônus (regra própria nos sistemas personalizados). Maior começa. */
-export function regraDeIniciativa(s: Sistema | undefined, bonus: number, dados?: number): string {
+export function regraDeIniciativa(s: Sistema | undefined, bonus: number, dados?: number, graus?: ResumoCombate['iniciativaGraus']): string {
   const b = Math.round(bonus) || 0
   if (s?.rolagem === 'parada') return expressaoParada(s.parada?.lados ?? 20, dados ?? 1, b)
-  if (s?.rolagem === 'graus' && s.graus) return '1d' + (s.graus.lados[1] ?? s.graus.lados[0]) + (b ? (b > 0 ? '+' : '') + b : '')
+  if (s?.rolagem === 'graus' && s.graus) return (graus && expressaoGraus(graus.atr, graus.per, b, s.graus)) || '1d' + (s.graus.lados[1] ?? s.graus.lados[0]) + (b ? (b > 0 ? '+' : '') + b : '')
   if (s?.rolagem === 'assimilacao') return `${Math.max(1, Math.min(20, dados ?? 1))}d6` // ordem da mesa: Reação em d6 (o livro não tem iniciativa)
   if (s?.rolagem === 'personalizada' && s.regraRolagem) return montarRolagem(s.regraRolagem.formula, b)
   if (s && (s.rolagem === 'd100' || s.id === 'brp')) return '1d100'

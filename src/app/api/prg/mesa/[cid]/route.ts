@@ -444,16 +444,17 @@ export const POST = rota<Ctx>(async (req, { params }) => {
       const [c] = await rest<(Cena & { paredes?: unknown })[]>(`prg_cenas?select=*&id=eq.${q(t.cena_id)}`)
       if (!podeMoverToken(t, eu, admin, !!c?.tokens_travados)) throw new ErroApi(403, c?.tokens_travados ? 'O mestre travou os tokens desta cena.' : 'Você não pode mover este token.')
       // v0.38.2: o token para onde soltar (frações de casa); com “Encaixar na grade” ligado na cena, na casa mais perto.
+      // v0.38.3 (achado do Codex na PR #104): o limite considera o tamanho do token, senão um token menor
+      // que 1 casa (ou maior) não alcançava a borda que o cliente já deixava soltar.
+      const [pos] = await rest<{ x: number; y: number; tamanho: number | null }[]>(`prg_tokens?select=x,y,tamanho&id=eq.${q(t.id)}`)
+      const tam = pos?.tamanho ?? 1
       const enc = !!c?.encaixar
-      const nx = posicaoNoEixo(b.x, (c?.grid_cols ?? 100) - 1, enc) ?? 0, ny = posicaoNoEixo(b.y, (c?.grid_rows ?? 100) - 1, enc) ?? 0
+      const nx = posicaoNoEixo(b.x, (c?.grid_cols ?? 100) - tam, enc) ?? 0, ny = posicaoNoEixo(b.y, (c?.grid_rows ?? 100) - tam, enc) ?? 0
       // Paredes e portas fechadas (v0.34.10): ninguém atravessa; desde a v0.35.4 o mestre também não,
       // a não ser que ligue “atravessar paredes” (para pôr um token em qualquer lugar).
       if (c && !(admin && b.atravessar === true)) {
         const paredes = lerParedes(c.paredes, c.grid_cols, c.grid_rows)
-        if (paredes.length) {
-          const [pos] = await rest<{ x: number; y: number; tamanho: number | null }[]>(`prg_tokens?select=x,y,tamanho&id=eq.${q(t.id)}`)
-          if (pos && !caminhoLivre(paredes, c.grid_cols, c.grid_rows, pos, { x: nx, y: ny }, pos.tamanho ?? 1)) throw new ErroApi(400, '🧱 Uma parede ou porta fechada bloqueia o caminho.')
-        }
+        if (paredes.length && pos && !caminhoLivre(paredes, c.grid_cols, c.grid_rows, pos, { x: nx, y: ny }, tam)) throw new ErroApi(400, '🧱 Uma parede ou porta fechada bloqueia o caminho.')
       }
       await rest(`prg_tokens?id=eq.${q(t.id)}`, { method: 'PATCH', body: JSON.stringify({ x: nx, y: ny }) })
         // Banco ainda sem a migração 043 (x/y inteiros): guarda na casa mais perto.

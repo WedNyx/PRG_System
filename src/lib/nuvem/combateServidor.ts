@@ -1,7 +1,7 @@
 import { lerPermissoesMesa, type PermissoesMesa } from '../mesa/permissoesMesa'
 // Somente servidor: combate na mesa (ataque, dano, vida dos tokens ligados a fichas).
 import { buscarFicha, ErroApi, q, rest, rpc, type FichaRow } from './servidor'
-import { carregarSistema } from './sistemasServidor'
+import { carregarSistema, carregarSistemaRapido } from './sistemasServidor'
 import { validarFichaDados } from './validacao'
 import { aplicarNaVida, resumoCombate, vidaAtual, type ResumoCombate } from '../sistemas/combate'
 import { ehV8 } from './categorias'
@@ -73,23 +73,34 @@ export async function aplicarDano(t: TokenCombate, dano: number): Promise<{ ante
 export type InfoFichaToken = { atual: number; max: number | null; retrato?: string | null; semVida?: boolean
   /** v0.38.0: transformação ativa da ficha (o token troca de imagem e mostra o nome da forma). */
   forma?: { nome: string; nivel?: string; imagem: string | null } }
+/**
+ * v0.38.4: a mesa pergunta a vida dos tokens a cada atualização. Antes vinha a ficha inteira de cada token toda vez;
+ * agora vem só a versão de cada ficha, e a ficha inteira só quando ela mudou (o resumo fica guardado na memória do servidor).
+ */
+const CACHE_VIDA = new Map<string, { versao: number; sistema: string; info: InfoFichaToken | null; ate: number }>()
+function resumoVida(s: Sistema | undefined, dados: unknown): InfoFichaToken | null {
+  const r = s ? resumoCombate(s, dados) : null, v = r?.vida ?? null
+  const rt = (dados as { retrato?: unknown } | null)?.retrato
+  const retrato = typeof rt === 'string' && rt.startsWith('https://') ? rt : null
+  const forma = r?.forma ? { forma: { nome: r.forma.nome, ...(r.forma.nivel ? { nivel: r.forma.nivel } : {}), imagem: r.forma.imagem } } : {}
+  if (v) return { atual: v.atual, max: v.max, retrato, ...forma }
+  if (retrato || r?.forma) return { atual: 0, max: null, retrato, semVida: true, ...forma }
+  return null
+}
 export async function vidaDasFichas(fichaIds: string[]): Promise<Record<string, InfoFichaToken>> {
   const ids = [...new Set(fichaIds)].slice(0, 100)
   if (!ids.length) return {}
-  const fichas = await rest<{ id: string; sistema: string; dados: unknown }[]>(`prg_fichas?select=id,sistema,dados&id=in.(${ids.map(q).join(',')})`)
-  const out: Record<string, InfoFichaToken> = {}
-  const cache = new Map<string, Sistema | undefined>()
-  for (const f of fichas) {
-    if (ehV8(f.sistema)) continue
-    if (!cache.has(f.sistema)) cache.set(f.sistema, await carregarSistema(f.sistema))
-    const s = cache.get(f.sistema)
-    const r = s ? resumoCombate(s, f.dados) : null, v = r?.vida ?? null
-    const rt = (f.dados as { retrato?: unknown } | null)?.retrato
-    const retrato = typeof rt === 'string' && rt.startsWith('https://') ? rt : null
-    const forma = r?.forma ? { forma: { nome: r.forma.nome, ...(r.forma.nivel ? { nivel: r.forma.nivel } : {}), imagem: r.forma.imagem } } : {}
-    if (v) out[f.id] = { atual: v.atual, max: v.max, retrato, ...forma }
-    else if (retrato || r?.forma) out[f.id] = { atual: 0, max: null, retrato, semVida: true, ...forma }
+  const versoes = await rest<{ id: string; sistema: string; versao: number }[]>(`prg_fichas?select=id,sistema,versao&id=in.(${ids.map(q).join(',')})`)
+  const agora = Date.now()
+  const valido = (f: { id: string; sistema: string; versao: number }) => { const c = CACHE_VIDA.get(f.id); return !!c && c.versao === f.versao && c.sistema === f.sistema && c.ate > agora }
+  const faltam = versoes.filter(f => !ehV8(f.sistema) && !valido(f)).map(f => f.id)
+  if (faltam.length) {
+    const fichas = await rest<{ id: string; sistema: string; versao: number; dados: unknown }[]>(`prg_fichas?select=id,sistema,versao,dados&id=in.(${faltam.map(q).join(',')})`)
+    if (CACHE_VIDA.size > 1000) CACHE_VIDA.clear()
+    for (const f of fichas) CACHE_VIDA.set(f.id, { versao: f.versao, sistema: f.sistema, info: resumoVida(await carregarSistemaRapido(f.sistema), f.dados), ate: agora + 120_000 })
   }
+  const out: Record<string, InfoFichaToken> = {}
+  for (const f of versoes) { const c = CACHE_VIDA.get(f.id); if (c?.info && !ehV8(f.sistema)) out[f.id] = c.info }
   return out
 }
 

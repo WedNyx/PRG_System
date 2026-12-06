@@ -12,7 +12,7 @@ import { aplicarDescanso } from '@/lib/sistemas/descanso'
 import { filtroResultado, resumirRolagens, type EventoResumo } from '@/lib/historico'
 import { gruposDaExpressao, resultadoAssim } from '@/lib/sistemas/assimilacao'
 import { acertou, ALCANCE_CORPO, criticoBlades, distancia, gastarCusto, ordenarIniciativa, regraDeAtaque, regraDeIniciativa, rolarDano, resumoCombate, type EntradaOrdem } from '@/lib/sistemas/combate'
-import { carregarSistema } from '@/lib/nuvem/sistemasServidor'
+import { carregarSistema, carregarSistemaRapido } from '@/lib/nuvem/sistemasServidor'
 import { ataquePara } from '@/lib/sistemas/combateGraus'
 import { lerPermissoesMesa, pode } from '@/lib/mesa/permissoesMesa'
 import { opcoesDeDefesa, resolverDuelo, rolarAtaque, textoDuelo, type Duelo } from '@/lib/nuvem/dueloGraus'
@@ -187,7 +187,7 @@ export const GET = rota<Ctx>(async (req, { params }) => {
     const cache = new Map<string, Awaited<ReturnType<typeof carregarSistema>>>()
     const fichas = []
     for (const f of fs) {
-      if (!cache.has(f.sistema)) cache.set(f.sistema, ehV8(f.sistema) ? undefined : await carregarSistema(f.sistema))
+      if (!cache.has(f.sistema)) cache.set(f.sistema, ehV8(f.sistema) ? undefined : await carregarSistemaRapido(f.sistema))
       const s = cache.get(f.sistema)
       fichas.push({ id: f.id, nome: f.nome, sistema: f.sistema, dono_id: f.dono_id, dono: f.dono?.apelido ?? null, npc: f.npc, oculta: f.oculta,
         retrato: typeof f.dados?.retrato === 'string' ? f.dados.retrato : null, combate: s ? resumoCombate(s, f.dados) : null })
@@ -219,6 +219,10 @@ export const GET = rota<Ctx>(async (req, { params }) => {
     return ok({ eventos, sessaoAbertaEm: camp?.sessao_aberta_em ?? null })
   }
 
+  // v0.38.4: a mesa manda o número da última revisão que recebeu; se nada mudou desde então, responde só “igual”
+  // (uma consulta pequena em vez de todas). Sem a migração 046 a tabela não existe e tudo segue como antes.
+  const rev = await rest<{ rev: number }[]>(`prg_mesa_rev?select=rev&campanha_id=eq.${q(cid)}`).then(r => r[0]?.rev ?? 0).catch(() => null)
+  if (rev !== null && sp.get('rev') === String(rev)) return ok({ igual: true, rev, agora: new Date().toISOString() })
   const [camp] = await rest<{ id: string; nome: string; sistema: string; mesa: Record<string, unknown>; musica: unknown; sessao_aberta: boolean; sessao_aberta_em: string | null; combate: unknown }[]>(`prg_campanhas?select=id,nome,sistema,mesa,musica,sessao_aberta,sessao_aberta_em,combate&id=eq.${q(cid)}`)
   if (!admin && !camp.sessao_aberta) throw new ErroApi(423, 'A sessão está fechada. Aguarde o mestre abrir a mesa.')
   const cenas = await rest<Cena[]>(`prg_cenas?select=*&campanha_id=eq.${q(cid)}${admin ? '' : '&ativa=eq.true'}&order=criada_em.asc`)
@@ -246,7 +250,7 @@ export const GET = rota<Ctx>(async (req, { params }) => {
     campanha: { id: camp.id, nome: camp.nome, sistema: camp.sistema, meuPapel: papel as Papel }, combate: lerRegrasCombate(camp.combate),
     mesa: camp.mesa, cenas: admin ? cenas : ativa ? [ativa] : [], cenaAtiva: ativa, tokens: tokensVivos, desenhos,
     eventos: eventos.reverse(), membros, fichas, eu, musica: camp.musica ?? { tocando: false }, agora: new Date().toISOString(),
-    sessao: { aberta: !!camp.sessao_aberta, aberta_em: camp.sessao_aberta_em },
+    sessao: { aberta: !!camp.sessao_aberta, aberta_em: camp.sessao_aberta_em }, rev,
   })
 })
 

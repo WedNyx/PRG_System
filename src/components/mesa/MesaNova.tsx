@@ -57,7 +57,7 @@ export type Estado = {
   campanha: { id: string; nome: string; sistema?: string; meuPapel: string }; mesa: { iniciativa: Iniciativa[]; turno: number; rodada: number }
   cenas: Cena[]; cenaAtiva: Cena | null; tokens: Token[]; desenhos: { id: string; cor: string; pontos: number[] }[]; eventos: Evento[]
   membros: { aventureiro_id: string; papel: string; aventureiro: { apelido: string; moldura?: string | null; dado?: string | null; cursor?: string | null } | null }[]; fichas: { id: string; nome: string; dono_id: string; npc: boolean }[]; eu: string
-  musica?: EstadoMusica; agora?: string; sessao?: { aberta: boolean; aberta_em: string | null }; combate?: { acerto: 'automatico' | 'mestre'; morte?: 'desligado' | 'testes' | 'desesperadas'; permissoes?: PermissoesMesa }
+  musica?: EstadoMusica; agora?: string; /** v0.38.4 */ rev?: number | null; sessao?: { aberta: boolean; aberta_em: string | null }; combate?: { acerto: 'automatico' | 'mestre'; morte?: 'desligado' | 'testes' | 'desesperadas'; permissoes?: PermissoesMesa }
 }
 export type Acao = (b: Record<string, unknown>) => Promise<Record<string, unknown>>
 
@@ -143,6 +143,9 @@ export default function MesaNova({ campanhaId }: { campanhaId: string }) {
   const ultimoEvento = useRef(0)
   const esperandoDefesa = useRef(new Set<number>())
   const ultimaResposta = useRef('')
+  /** v0.38.4: revisão da mesa que eu já tenho. Com ela, o servidor responde só “igual” quando nada mudou. A cada 2 min vem tudo. */
+  const revMesa = useRef<number | null>(null)
+  const ultimaCheia = useRef(0)
   // v0.37.1: estilo de dados de cada participante (a rolagem aparece com os dados de quem rolou).
   const dadoDe = useRef<Record<string, string | null>>({})
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -168,7 +171,11 @@ export default function MesaNova({ campanhaId }: { campanhaId: string }) {
 
   const carregar = useCallback(async () => {
     try {
-      const novo = await api<Estado>('mesa/' + campanhaId)
+      const comRev = revMesa.current !== null && Date.now() - ultimaCheia.current < 120_000
+      const resp = await api<Estado | { igual: true; rev: number; agora?: string }>('mesa/' + campanhaId + (comRev ? '?rev=' + revMesa.current : ''))
+      if ('igual' in resp) { if (resp.agora) setDesvio(Date.parse(resp.agora) - Date.now()); setErro(''); return }
+      const novo = resp
+      revMesa.current = typeof novo.rev === 'number' ? novo.rev : null; ultimaCheia.current = Date.now()
       const novos = novo.eventos.filter(x => x.id > ultimoEvento.current)
       const ult = novo.eventos.at(-1)
       // Destaca rolagens novas de outras pessoas (as minhas já foram destacadas ao rolar).
@@ -195,7 +202,7 @@ export default function MesaNova({ campanhaId }: { campanhaId: string }) {
       setTracos(m => limpar(m, (id, v) => v.ate > agora && !novo.desenhos.some(d => d.id === id)))
     } catch (er) {
       // Sessão fechada pelo mestre: ninguém (além do mestre) fica na mesa.
-      if (er instanceof ErroNuvem && er.status === 423) { setFechada(true); setE(null); ultimoEvento.current = 0; ultimaResposta.current = ''; return }
+      if (er instanceof ErroNuvem && er.status === 423) { setFechada(true); setE(null); ultimoEvento.current = 0; ultimaResposta.current = ''; revMesa.current = null; return }
       setErro(msg(er))
     }
   }, [campanhaId, destacar])

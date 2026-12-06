@@ -18,7 +18,7 @@ export const POST = rota(async req => {
   const chave = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY
   const caminho = `retratos/${eu}/${crypto.randomUUID()}.${ext}`
   const r = await fetch(`${base}/storage/v1/object/prg-mesa/${caminho}`, {
-    method: 'POST', body: corpo, headers: { Authorization: 'Bearer ' + chave, apikey: chave!, 'Content-Type': tipo, 'x-upsert': 'false' },
+    method: 'POST', body: corpo, headers: { Authorization: 'Bearer ' + chave, apikey: chave!, 'Content-Type': tipo, 'x-upsert': 'false', 'Cache-Control': 'max-age=31536000' },
   })
   if (!r.ok) throw new ErroApi(502, 'Não foi possível enviar a imagem.')
   return ok({ url: `${base}/storage/v1/object/public/prg-mesa/${caminho}` }, 201)

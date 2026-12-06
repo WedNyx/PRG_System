@@ -25,7 +25,8 @@ export default function PainelMusica({ campanhaId, eu, admin, espectador = false
   const base = `campanhas/${campanhaId}/musica`
 
   const carregar = useCallback(() => api<Dados>(base).then(setD).catch(er => toast.error(msg(er))), [base])
-  useEffect(() => { void carregar(); const i = setInterval(() => void carregar(), 15000); return () => clearInterval(i) }, [carregar])
+  // v0.38.4: as playlists mudam pouco; confere a cada 60 s e só com a aba visível (antes: 15 s, mesmo escondida).
+  useEffect(() => { void carregar(); const i = setInterval(() => { if (document.visibilityState === 'visible') void carregar() }, 60000); return () => clearInterval(i) }, [carregar])
 
   async function fazer(body: Record<string, unknown>, ok?: string, mesa = false) {
     try { const r = await api<Record<string, unknown>>(base, { method: 'POST', body }); if (ok) toast.success(ok); await carregar(); if (mesa) aoMudar(); return r }

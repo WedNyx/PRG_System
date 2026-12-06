@@ -27,6 +27,18 @@ export function versaoValida(versao: string): boolean {
 
 export const VERSOES: Versao[] = [
   {
+    versao: '0.38.4', data: '2026-12-06',
+    titulo: 'Mesa mais leve para o servidor e arsenal com comidas',
+    itens: [
+      'A mesa gastava muita “saída” do banco: cada jogador baixava a mesa inteira (cenas, tokens, chat, fichas e o sistema) a cada poucos segundos, mesmo sem nada mudar. Agora a mesa pergunta só se algo mudou; quando nada mudou, a resposta é minúscula. Quando muda, vem tudo como antes.',
+      'A vida dos tokens ligados a fichas não baixa mais a ficha inteira a cada atualização: só quando a ficha muda. O sistema autoral também fica guardado por 1 minuto no servidor.',
+      'As playlists da mesa conferem novidades a cada 60 segundos e só com a aba visível.',
+      'Imagens novas (mapas, tokens, retratos) ficam guardadas no navegador por muito mais tempo, sem baixar de novo a cada sessão.',
+      'O rodapé da página inicial mostra a versão certa logo de cara (antes aparecia “v0.33.8” por um instante).',
+      'Arsenal pronto maior: três ambientações novas — Piratas e mares, Oriental e ninjas, e Comidas e bebidas (mais de 50 comidas e bebidas, de ração de viagem a lámen e pizza) — e mais armas, equipamentos e comidas nas ambientações que já existiam. Comidas são consumíveis; algumas trazem uma rolagem ao usar, que o mestre decide se cura ou dá outro efeito.',
+    ],
+  },
+  {
     versao: '0.38.3', data: '2026-12-01',
     titulo: 'Tamanho do token livre (sugestão do Leste)',
     itens: [

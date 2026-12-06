@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import pacote from "./package.json";
 
 /**
  * Cabeçalhos de segurança (v0.37.5), em todas as páginas e rotas:
@@ -20,6 +21,8 @@ const SEGURANCA = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // v0.38.4: a versão entra no HTML já na hora do build (o rodapé não mostra mais um número velho até o navegador perguntar).
+  env: { NEXT_PUBLIC_PRG_VERSAO: pacote.version },
   async headers() {
     return [{ source: "/:path*", headers: SEGURANCA }];
   },

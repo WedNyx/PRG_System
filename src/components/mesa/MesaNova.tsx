@@ -149,6 +149,9 @@ export default function MesaNova({ campanhaId }: { campanhaId: string }) {
   // v0.37.1: estilo de dados de cada participante (a rolagem aparece com os dados de quem rolou).
   const dadoDe = useRef<Record<string, string | null>>({})
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // Evita consultas simultâneas; chamadas durante uma consulta são agrupadas em uma única atualização seguinte.
+  const carregamentoAtual = useRef<Promise<void> | null>(null)
+  const recargaPendente = useRef(false)
 
   /** Mostra a rolagem no meio da tela: dados 3D + cartão com o total e cada dado. */
   const destacar = useCallback((ev: Evento) => {
@@ -169,8 +172,10 @@ export default function MesaNova({ campanhaId }: { campanhaId: string }) {
       nota: a.status === 'pendente' ? '⏳ O mestre vai confirmar' : a.vida?.depois !== null && a.vida?.depois !== undefined ? `❤️ ${a.alvo.nome}: ${a.vida.depois}${a.vida.max ? '/' + a.vida.max : ''}` : null }), 5200)
   }, [])
 
-  const carregar = useCallback(async () => {
-    try {
+  const carregar = useCallback((): Promise<void> => {
+    if (carregamentoAtual.current) { recargaPendente.current = true; return carregamentoAtual.current }
+    const executar = async () => {
+      try {
       const comRev = revMesa.current !== null && Date.now() - ultimaCheia.current < 120_000
       const resp = await api<Estado | { igual: true; rev: number; agora?: string }>('mesa/' + campanhaId + (comRev ? '?rev=' + revMesa.current : ''))
       if ('igual' in resp) { if (resp.agora) setDesvio(Date.parse(resp.agora) - Date.now()); setErro(''); return }
@@ -204,14 +209,25 @@ export default function MesaNova({ campanhaId }: { campanhaId: string }) {
       // Sessão fechada pelo mestre: ninguém (além do mestre) fica na mesa.
       if (er instanceof ErroNuvem && er.status === 423) { setFechada(true); setE(null); ultimoEvento.current = 0; ultimaResposta.current = ''; revMesa.current = null; return }
       setErro(msg(er))
+      }
     }
+    const atual = executar().finally(() => {
+      carregamentoAtual.current = null
+      if (recargaPendente.current) {
+        recargaPendente.current = false
+        if (document.visibilityState === 'visible') void carregar()
+      }
+    })
+    carregamentoAtual.current = atual
+    return atual
   }, [campanhaId, destacar])
-  const recarregarEmBreve = useCallback(() => { if (timer.current) clearTimeout(timer.current); timer.current = setTimeout(() => void carregar(), 150) }, [carregar])
+  const recarregarEmBreve = useCallback(() => { if (timer.current) clearTimeout(timer.current); timer.current = setTimeout(() => void carregar(), 300) }, [carregar])
 
   useEffect(() => { void carregar() }, [carregar])
+  // Realtime conectado: conferência de segurança a cada 30 s. Sem Realtime: fallback a cada 15 s (antes: 4 s).
   // Aba em segundo plano: não gasta rede/CPU; ao voltar, recarrega na hora para não ficar com estado velho.
   useEffect(() => {
-    const t = setInterval(() => { if (document.visibilityState === 'visible') void carregar() }, tempoReal ? 30000 : 4000)
+    const t = setInterval(() => { if (document.visibilityState === 'visible') void carregar() }, tempoReal ? 30000 : 15000)
     const volta = () => { if (document.visibilityState === 'visible') void carregar() }
     document.addEventListener('visibilitychange', volta)
     return () => { clearInterval(t); document.removeEventListener('visibilitychange', volta) }

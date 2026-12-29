@@ -53,8 +53,7 @@ gsap.to(scrollContainer, { duration: 1, scrollTo: { x: "max" } });
 
 | Option | Description |
 |--------|-------------|
-| `x`, `y` | Target scroll position (number), or `"max"` for maximum |
-| `element` | Selector or element to scroll to (for scroll-into-view) |
+| `x`, `y` | Target scroll position (number), `"max"` for maximum, or a selector/element to scroll it into view (as in the `y: "#section"` example above) |
 | `offsetX`, `offsetY` | Offset in pixels from the target position |
 
 ### ScrollSmoother

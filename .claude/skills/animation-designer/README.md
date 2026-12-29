@@ -4,9 +4,9 @@ Expert in web animations, transitions, and motion design using Framer Motion and
 
 ## Quick Start
 
-```bash
-# Activate skill
-claude-code --skill animation-designer
+```
+# Activate skill (at the Claude Code prompt)
+/animation-designer
 ```
 
 ## What This Skill Does

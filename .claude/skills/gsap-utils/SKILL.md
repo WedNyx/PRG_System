@@ -129,10 +129,11 @@ gsap.to(".x", { x: 200, snap: { x: 20 } });
 
 ### shuffle(array)
 
-Returns a new array with the same elements in random order. Use for randomizing order (e.g. stagger from "random" with a copy).
+Shuffles the array **in place** (mutates the array you pass in) and returns that same array. Copy first if the caller's order must be preserved (e.g. `gsap.utils.shuffle([...original])`).
 
 ```javascript
-gsap.utils.shuffle([1, 2, 3, 4]); // e.g. [3, 1, 4, 2]
+let order = [1, 2, 3, 4];
+gsap.utils.shuffle(order); // order is now e.g. [3, 1, 4, 2] — same array, reordered
 ```
 
 ### distribute(config)
@@ -191,13 +192,14 @@ gsap.utils.getUnit("50%");     // "%"
 gsap.utils.getUnit(42);        // "" (unitless)
 ```
 
-### unitize(value, unit)
+### unitize(func, unit)
 
-Appends a unit to a number, or returns the value as-is if it already has a unit. Use when building CSS values or tween end values.
+Wraps a function and returns a **new function** that appends a unit to whatever number the wrapped function returns (unit defaults to `"px"` if omitted). Use to make a value-returning function produce CSS-ready strings.
 
 ```javascript
-gsap.utils.unitize(100, "px");  // "100px"
-gsap.utils.unitize("2rem", "px"); // "2rem" (unchanged)
+function getWidth() { return 200; }
+let getWidthPx = gsap.utils.unitize(getWidth, "px");
+getWidthPx(); // "200px"
 ```
 
 ### splitColor(color, returnHSL?)

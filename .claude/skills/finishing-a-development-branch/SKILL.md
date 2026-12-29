@@ -50,10 +50,12 @@ GIT_COMMON=$(cd "$(git rev-parse --git-common-dir)" 2>/dev/null && pwd -P)
 WORKTREE_PATH=$(git rev-parse --show-toplevel)
 ```
 
-If `GIT_DIR != GIT_COMMON`, list files that exist only in this worktree:
+If `GIT_DIR != GIT_COMMON`, list files that exist only in this worktree,
+including gitignored ones (`-uall` alone misses a file like `.env.local`
+that `git worktree remove` would otherwise delete silently):
 
 ```bash
-git status --porcelain -uall
+git status --porcelain -uall --ignored
 ```
 
 If it prints anything, the worktree cannot be cleaned up until your human
@@ -214,7 +216,7 @@ Step 2, from before that directory change.
 created this worktree — we own cleanup:
 
 Run the block below only when both Step 2 checks, re-run against
-`"$WORKTREE_PATH"` (`git -C "$WORKTREE_PATH" status --porcelain -uall` and
+`"$WORKTREE_PATH"` (`git -C "$WORKTREE_PATH" status --porcelain -uall --ignored` and
 `find "$WORKTREE_PATH/.superpowers/sdd" "$WORKTREE_PATH/.superpowers/brainstorm" -mindepth 1 -maxdepth 1 -type d 2>/dev/null || true`),
 print nothing (`git worktree remove` deletes `.superpowers/` without
 refusing):

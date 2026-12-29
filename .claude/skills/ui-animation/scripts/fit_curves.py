@@ -71,7 +71,15 @@ def spring_model(t, zeta, omega):
         wd = omega * np.sqrt(max(1 - zeta * zeta, 1e-9))
         phi = np.arctan2(zeta, np.sqrt(max(1 - zeta * zeta, 1e-9)))
         return 1 - np.exp(-zeta * omega * t) * np.cos(wd * t - phi) / np.cos(phi)
-    return 1 - (1 + omega * t) * np.exp(-omega * t)  # critically-damped form
+    if abs(zeta - 1.0) < 1e-6:
+        return 1 - (1 + omega * t) * np.exp(-omega * t)  # critically-damped form
+    # Overdamped (zeta>1): distinct real poles p1,p2 of s^2+2*zeta*omega*s+omega^2.
+    # Step response via partial fractions; depends on zeta (unlike the critical
+    # form above) and reduces to it continuously as zeta->1.
+    r = np.sqrt(zeta * zeta - 1.0)
+    p1 = -omega * (zeta - r)
+    p2 = -omega * (zeta + r)
+    return 1 + (p2 * np.exp(p1 * t) - p1 * np.exp(p2 * t)) / (p1 - p2)
 
 
 def bezier_progress(t, x1, y1, x2, y2):

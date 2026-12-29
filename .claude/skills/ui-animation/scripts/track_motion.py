@@ -63,10 +63,14 @@ def load_frames(framedir):
 
 
 def foreground_mask(gray, ref, threshold, invert):
-    """Foreground = pixels that differ from the first frame (the resting background).
+    """Foreground = pixels that differ from the estimated static background.
 
     Works for an element that enters/moves over a static backdrop, which is the
-    common screen-recording case. Pass --bbox to restrict detection to a region.
+    common screen-recording case. `ref` must be the per-pixel background estimate
+    (see background_estimate()), not a single frame: diffing against one frame
+    (e.g. the first) leaves that frame's element position stuck in every later
+    mask, so the measured box grows to cover the whole swept path instead of just
+    the element's current spot. Pass --bbox to restrict detection to a region.
     """
     diff = cv2.absdiff(gray, ref)
     # Fixed intensity-difference threshold. ~25/255 sits above JPEG/video
@@ -80,6 +84,16 @@ def foreground_mask(gray, ref, threshold, invert):
     if invert:
         mask = cv2.bitwise_not(mask)
     return mask
+
+
+def background_estimate(frames):
+    """Per-pixel median across all frames: the static backdrop, isolated even
+    when the tracked element already sits in frame 0. A moving element covers
+    any one pixel less than half the time in a typical transition clip, so the
+    median at that pixel is the background color underneath it.
+    """
+    gray_stack = np.stack([cv2.cvtColor(f, cv2.COLOR_BGR2GRAY) for f in frames])
+    return np.median(gray_stack, axis=0).astype(np.uint8)
 
 
 def measure(img, mask, min_area):
@@ -129,7 +143,7 @@ def main():
     args = p.parse_args()
 
     names, frames = load_frames(args.framedir)
-    ref = cv2.cvtColor(frames[0], cv2.COLOR_BGR2GRAY)
+    ref = background_estimate(frames)
 
     clip = None
     if args.bbox:

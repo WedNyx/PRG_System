@@ -225,8 +225,13 @@ export const GET = rota<Ctx>(async (req, { params }) => {
   if (rev !== null && sp.get('rev') === String(rev)) return ok({ igual: true, rev, agora: new Date().toISOString() })
   const [camp] = await rest<{ id: string; nome: string; sistema: string; mesa: Record<string, unknown>; musica: unknown; sessao_aberta: boolean; sessao_aberta_em: string | null; combate: unknown }[]>(`prg_campanhas?select=id,nome,sistema,mesa,musica,sessao_aberta,sessao_aberta_em,combate&id=eq.${q(cid)}`)
   if (!admin && !camp.sessao_aberta) throw new ErroApi(423, 'A sessão está fechada. Aguarde o mestre abrir a mesa.')
-  const cenas = await rest<Cena[]>(`prg_cenas?select=*&campanha_id=eq.${q(cid)}${admin ? '' : '&ativa=eq.true'}&order=criada_em.asc`)
-  const ativa = cenas.find(c => c.ativa) ?? null
+  // Só a cena ativa muda durante o jogo (paredes, névoa, camadas); as outras aparecem só na lista do
+  // mestre, que usa apenas id/nome/ativa — então não valem o peso de ir inteiras a cada atualização.
+  const [ativaLista, cenasLeves] = await Promise.all([
+    rest<Cena[]>(`prg_cenas?select=*&campanha_id=eq.${q(cid)}&ativa=eq.true&limit=1`),
+    admin ? rest<{ id: string; nome: string; ativa: boolean }[]>(`prg_cenas?select=id,nome,ativa&campanha_id=eq.${q(cid)}&order=criada_em.asc`) : Promise.resolve([]),
+  ])
+  const ativa = ativaLista[0] ?? null
   const [tokens, desenhos, eventos, membros, fichas] = await Promise.all([
     ativa ? rest(`prg_tokens?select=*&cena_id=eq.${q(ativa.id)}${admin ? '' : '&visivel=eq.true'}&order=criado_em.asc`) : Promise.resolve([]),
     ativa ? rest(`prg_desenhos?select=id,cor,pontos,autor_id&cena_id=eq.${q(ativa.id)}&order=criado_em.asc&limit=300`) : Promise.resolve([]),
@@ -248,7 +253,7 @@ export const GET = rota<Ctx>(async (req, { params }) => {
   })
   return ok({
     campanha: { id: camp.id, nome: camp.nome, sistema: camp.sistema, meuPapel: papel as Papel }, combate: lerRegrasCombate(camp.combate),
-    mesa: camp.mesa, cenas: admin ? cenas : ativa ? [ativa] : [], cenaAtiva: ativa, tokens: tokensVivos, desenhos,
+    mesa: camp.mesa, cenas: admin ? cenasLeves : ativa ? [ativa] : [], cenaAtiva: ativa, tokens: tokensVivos, desenhos,
     eventos: eventos.reverse(), membros, fichas, eu, musica: camp.musica ?? { tocando: false }, agora: new Date().toISOString(),
     sessao: { aberta: !!camp.sessao_aberta, aberta_em: camp.sessao_aberta_em }, rev,
   })

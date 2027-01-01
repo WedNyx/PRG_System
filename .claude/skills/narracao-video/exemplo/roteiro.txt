@@ -1,0 +1,5 @@
+# abre | Boas-vindas
+Oi! {nome}Eu sou o Nyx, e hoje a gente vai aprender C#.
+# codigo | O comando
+{tela}O Console.WriteLine escreve uma mensagem na tela.
+{fim}Agora é a sua vez!

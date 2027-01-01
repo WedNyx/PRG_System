@@ -173,53 +173,56 @@ export default function MesaNova({ campanhaId }: { campanhaId: string }) {
   }, [])
 
   const carregar = useCallback((): Promise<void> => {
-    if (carregamentoAtual.current) { recargaPendente.current = true; return carregamentoAtual.current }
-    const executar = async () => {
-      try {
-      const comRev = revMesa.current !== null && Date.now() - ultimaCheia.current < 120_000
-      const resp = await api<Estado | { igual: true; rev: number; agora?: string }>('mesa/' + campanhaId + (comRev ? '?rev=' + revMesa.current : ''))
-      if ('igual' in resp) { if (resp.agora) setDesvio(Date.parse(resp.agora) - Date.now()); setErro(''); return }
-      const novo = resp
-      revMesa.current = typeof novo.rev === 'number' ? novo.rev : null; ultimaCheia.current = Date.now()
-      const novos = novo.eventos.filter(x => x.id > ultimoEvento.current)
-      const ult = novo.eventos.at(-1)
-      // Destaca rolagens novas de outras pessoas (as minhas já foram destacadas ao rolar).
-      const rol = [...novos].reverse().find(x => (x.tipo === 'rolagem' || x.tipo === 'ataque') && x.autor_id !== novo.eu)
-      if (ultimoEvento.current && rol) destacar(rol)
-      // v0.38.0: ataque que esperava a defesa foi resolvido (por quem defendeu): todos veem o resultado no meio da tela.
-      for (const x of novo.eventos) if (x.tipo === 'ataque') {
-        const antes = esperandoDefesa.current.has(x.id)
-        if (x.dados?.status === 'defesa') esperandoDefesa.current.add(x.id)
-        else if (antes && x.dados?.status !== 'resolvendo') { esperandoDefesa.current.delete(x.id); if (x.dados?.duelo?.defesa) destacar(x) }
+    function disparar(): Promise<void> {
+      if (carregamentoAtual.current) { recargaPendente.current = true; return carregamentoAtual.current }
+      const executar = async () => {
+        try {
+          const comRev = revMesa.current !== null && Date.now() - ultimaCheia.current < 120_000
+          const resp = await api<Estado | { igual: true; rev: number; agora?: string }>('mesa/' + campanhaId + (comRev ? '?rev=' + revMesa.current : ''))
+          if ('igual' in resp) { if (resp.agora) setDesvio(Date.parse(resp.agora) - Date.now()); setErro(''); return }
+          const novo = resp
+          revMesa.current = typeof novo.rev === 'number' ? novo.rev : null; ultimaCheia.current = Date.now()
+          const novos = novo.eventos.filter(x => x.id > ultimoEvento.current)
+          const ult = novo.eventos.at(-1)
+          // Destaca rolagens novas de outras pessoas (as minhas já foram destacadas ao rolar).
+          const rol = [...novos].reverse().find(x => (x.tipo === 'rolagem' || x.tipo === 'ataque') && x.autor_id !== novo.eu)
+          if (ultimoEvento.current && rol) destacar(rol)
+          // v0.38.0: ataque que esperava a defesa foi resolvido (por quem defendeu): todos veem o resultado no meio da tela.
+          for (const x of novo.eventos) if (x.tipo === 'ataque') {
+            const antes = esperandoDefesa.current.has(x.id)
+            if (x.dados?.status === 'defesa') esperandoDefesa.current.add(x.id)
+            else if (antes && x.dados?.status !== 'resolvendo') { esperandoDefesa.current.delete(x.id); if (x.dados?.duelo?.defesa) destacar(x) }
+          }
+          if (ult && !ultimoEvento.current) setVistoChat(ult.id)
+          if (ult) ultimoEvento.current = Math.max(ultimoEvento.current, ult.id)
+          if (novo.agora) setDesvio(Date.parse(novo.agora) - Date.now())
+          // v0.38.1: resposta igual à anterior (fora o relógio) não redesenha a mesa inteira.
+          const assinatura = JSON.stringify({ ...novo, agora: null })
+          if (assinatura !== ultimaResposta.current) { ultimaResposta.current = assinatura; setE(novo) }
+          setErro(''); setFechada(false)
+          // O que o servidor já confirmou deixa de ser "pendente" (e o que ficou velho demais também).
+          const agora = Date.now()
+          setPosicoes(m => limpar(m, (id, v) => v.ate > agora && !novo.tokens.some(t => t.id === id && t.x === v.x && t.y === v.y)))
+          setGiros(m => limpar(m, (id, v) => v.ate > agora && !novo.tokens.some(t => t.id === id && (t.rotacao ?? 0) === v.r)))
+          setTamanhos(m => limpar(m, (id, v) => v.ate > agora && !novo.tokens.some(t => t.id === id && (t.tamanho ?? 1) === v.t)))
+          setTracos(m => limpar(m, (id, v) => v.ate > agora && !novo.desenhos.some(d => d.id === id)))
+        } catch (er) {
+          // Sessão fechada pelo mestre: ninguém (além do mestre) fica na mesa.
+          if (er instanceof ErroNuvem && er.status === 423) { setFechada(true); setE(null); ultimoEvento.current = 0; ultimaResposta.current = ''; revMesa.current = null; return }
+          setErro(msg(er))
+        }
       }
-      if (ult && !ultimoEvento.current) setVistoChat(ult.id)
-      if (ult) ultimoEvento.current = Math.max(ultimoEvento.current, ult.id)
-      if (novo.agora) setDesvio(Date.parse(novo.agora) - Date.now())
-      // v0.38.1: resposta igual à anterior (fora o relógio) não redesenha a mesa inteira.
-      const assinatura = JSON.stringify({ ...novo, agora: null })
-      if (assinatura !== ultimaResposta.current) { ultimaResposta.current = assinatura; setE(novo) }
-      setErro(''); setFechada(false)
-      // O que o servidor já confirmou deixa de ser "pendente" (e o que ficou velho demais também).
-      const agora = Date.now()
-      setPosicoes(m => limpar(m, (id, v) => v.ate > agora && !novo.tokens.some(t => t.id === id && t.x === v.x && t.y === v.y)))
-      setGiros(m => limpar(m, (id, v) => v.ate > agora && !novo.tokens.some(t => t.id === id && (t.rotacao ?? 0) === v.r)))
-      setTamanhos(m => limpar(m, (id, v) => v.ate > agora && !novo.tokens.some(t => t.id === id && (t.tamanho ?? 1) === v.t)))
-      setTracos(m => limpar(m, (id, v) => v.ate > agora && !novo.desenhos.some(d => d.id === id)))
-    } catch (er) {
-      // Sessão fechada pelo mestre: ninguém (além do mestre) fica na mesa.
-      if (er instanceof ErroNuvem && er.status === 423) { setFechada(true); setE(null); ultimoEvento.current = 0; ultimaResposta.current = ''; revMesa.current = null; return }
-      setErro(msg(er))
-      }
+      const atual = executar().finally(() => {
+        carregamentoAtual.current = null
+        if (recargaPendente.current) {
+          recargaPendente.current = false
+          if (document.visibilityState === 'visible') void disparar()
+        }
+      })
+      carregamentoAtual.current = atual
+      return atual
     }
-    const atual = executar().finally(() => {
-      carregamentoAtual.current = null
-      if (recargaPendente.current) {
-        recargaPendente.current = false
-        if (document.visibilityState === 'visible') void carregar()
-      }
-    })
-    carregamentoAtual.current = atual
-    return atual
+    return disparar()
   }, [campanhaId, destacar])
   const recarregarEmBreve = useCallback(() => { if (timer.current) clearTimeout(timer.current); timer.current = setTimeout(() => void carregar(), 300) }, [carregar])
 

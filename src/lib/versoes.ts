@@ -27,6 +27,14 @@ export function versaoValida(versao: string): boolean {
 
 export const VERSOES: Versao[] = [
   {
+    versao: '0.38.5', data: '2026-12-30',
+    titulo: 'Mais economia de saída na mesa',
+    itens: [
+      'O mestre via a lista de cenas inteira (paredes, névoa revelada, camadas) a cada atualização da mesa, mesmo das cenas que não estão em jogo. Agora só a cena ativa vai inteira; as outras aparecem só com nome, para a lista "Cenas" do mestre.',
+      'Quando o tempo real cai (rede instável, celular trocando de conexão), a mesa buscava tudo de novo a cada 4 segundos por pessoa conectada; numa sessão longa e cheia de gente, isso somava bastante. Agora é a cada 15 segundos.',
+    ],
+  },
+  {
     versao: '0.38.4', data: '2026-12-06',
     titulo: 'Mesa mais leve para o servidor e arsenal com comidas',
     itens: [
